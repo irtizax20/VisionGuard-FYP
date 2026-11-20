@@ -1,0 +1,91 @@
+# Learn more https://docs.github.com/en/get-started/getting-started-with-git/ignoring-files
+
+# dependencies
+node_modules/
+
+# Expo
+.expo/
+dist/
+web-build/
+expo-env.d.ts
+
+# Native
+.kotlin/
+*.orig.*
+*.jks
+*.p8
+*.p12
+*.key
+*.mobileprovision
+
+# Metro
+.metro-health-check*
+
+# debug
+npm-debug.*
+yarn-debug.*
+yarn-error.*
+
+# macOS
+.DS_Store
+*.pem
+
+# local env files
+.env
+.env*
+.env*.local
+
+# typescript
+*.tsbuildinfo
+
+# Microsoft Office documents - NOW TRACKED for FYP (thesis docs)
+# *.docx - removed from ignore for FYP recovery, keep backups in Drive too
+# ~$*.docx
+# Temporary office lock files still ignored
+~$*.docx
+.tmp.docx
+
+app-example
+
+# ML artifacts
+models/
+checkpoints/
+artifacts/
+ml/models/
+ml/checkpoints/
+ml/artifacts/
+ml/data/
+data/
+**/outputs/
+**/runs/
+*.pt
+*.onnx
+*.tflite
+*.ckpt
+
+# Python virtual environments
+.venv*/
+venv*/
+
+# Temp/extract folders
+_extract*/
+*_extract*/
+
+# Documentation files - NOW TRACKED for FYP recovery (removed from ignore)
+# CODE_ANALYSIS_REPORT*.md
+# SCREEN_TRACKING_USAGE.md
+# docs/  <-- now tracked, contains FYP docs
+
+# Keep only temp docs ignored
+# (We now track docs/ folder for recovery)
+.tmp_docs/
+
+# Android build ignores
+android/.gradle/
+android/app/build/
+android/build/
+android/.idea/
+android/.cxx/
+android/app/.cxx/
+ios/build/
+ios/Pods/
