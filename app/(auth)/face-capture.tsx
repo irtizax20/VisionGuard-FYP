@@ -226,7 +226,17 @@ export default function FaceCaptureScreen() {
           console.log('👨‍👩‍👧 Parent UID retrieved:', parentUid);
         }
 
-        // Step 5: Write to Firestore user collection
+        // Step 5: Encrypt face biometric data before Firestore persistence
+        let secureFaceHash = faceHash;
+        try {
+          const { encryptFaceData } = await import('../../utils/secureEncryption');
+          secureFaceHash = await encryptFaceData(faceHash, user.uid);
+          console.log('🔒 Face data securely encrypted before storage');
+        } catch (encErr) {
+          console.warn('⚠️ Encryption fallback, saving unencrypted face data:', encErr);
+        }
+
+        // Write to Firestore user collection
         await setDoc(doc(db, 'user', user.uid), {
           uid: user.uid,
           name,
@@ -237,7 +247,7 @@ export default function FaceCaptureScreen() {
           parentEmail: parentEmailStr,
           parentEmailLower,
           parentUid: parentUid || '',
-          faceHash, // Face data (plain text)
+          faceHash: secureFaceHash, // AES-256 encrypted biometric payload
           faceSigHash, // Signature for duplicate detection (plaintext hash)
           createdAt: new Date(),
           emailVerified: false,

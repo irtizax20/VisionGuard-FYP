@@ -135,9 +135,10 @@ export default function LogoutButton() {
                 // Continue with logout even if cleanup fails
               }
               
-              // Perform Firebase logout
-              await signOut(auth);
-              console.log('✅ Firebase sign out successful');
+              // Perform secure SessionCleanup teardown and Firebase logout
+              const SessionCleanup = (await import('../../utils/SessionCleanup')).default;
+              await SessionCleanup.runFullLogout();
+              console.log('✅ Firebase sign out and full session cleanup successful');
               
               Alert.alert('Success', 'You have been logged out successfully. All data cleared.');
               router.replace('/(auth)/Login');
