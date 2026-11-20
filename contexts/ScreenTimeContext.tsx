@@ -58,7 +58,7 @@ export const ScreenTimeProvider: React.FC<{ children: React.ReactNode }> = ({ ch
   const [currentUserId, setCurrentUserId] = useState<string | null>(null);
   const [hasPermission, setHasPermission] = useState<boolean>(false);
   const [isLoading, setIsLoading] = useState<boolean>(false);
-  const updateIntervalRef = useRef<number | null>(null);
+  const updateIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const appState = useRef<AppStateStatus>(AppState.currentState);
 
   // Format screen time for display
