@@ -4,7 +4,7 @@ import BlinkDetectionService, { BlinkDetectionResult } from '@/services/BlinkDet
 import BlinkTrackingService from '@/services/BlinkTrackingService';
 import EyeImageCaptureService, { EyeImageData } from '@/services/EyeImageCaptureService';
 import { Ionicons } from '@expo/vector-icons';
-import { useCameraPermissions } from 'expo-camera';
+import { CameraView, useCameraPermissions } from 'expo-camera';
 import { router } from 'expo-router';
 import * as Speech from 'expo-speech';
 import React, { useEffect, useRef, useState } from 'react';
@@ -37,7 +37,25 @@ export default function BlinkTestScreen() {
   const [eyeCaptureEnabled, setEyeCaptureEnabled] = useState(true);
   const [capturedEyeImages, setCapturedEyeImages] = useState<EyeImageData | null>(null);
   const [tooCloseWarning, setTooCloseWarning] = useState(false);
+  const [showCameraPreview, setShowCameraPreview] = useState(true);
   const lastSpokeRef = useRef<number>(0);
+
+  // Scanline animation for camera preview
+  const scanLineAnim = useRef(new Animated.Value(0)).current;
+
+  useEffect(() => {
+    if (isDetecting) {
+      Animated.loop(
+        Animated.sequence([
+          Animated.timing(scanLineAnim, { toValue: 1, duration: 2000, easing: Easing.linear, useNativeDriver: true }),
+          Animated.timing(scanLineAnim, { toValue: 0, duration: 0, useNativeDriver: true }),
+        ])
+      ).start();
+    } else {
+      scanLineAnim.stopAnimation();
+      scanLineAnim.setValue(0);
+    }
+  }, [isDetecting]);
 
   // Animation for the detecting indicator
   const pulseAnim = useRef(new Animated.Value(1)).current;
@@ -222,18 +240,62 @@ export default function BlinkTestScreen() {
         <TouchableOpacity onPress={() => router.back()} style={styles.backButton}>
           <Ionicons name="arrow-back" size={24} color={theme.text} />
         </TouchableOpacity>
-        <Text style={[styles.headerTitle, { color: theme.text }]}>Blink & Distance Test</Text>
+        <Text style={[styles.headerTitle, { color: theme.text, flex: 1 }]}>Blink & Distance Test</Text>
+        <TouchableOpacity 
+          onPress={() => setShowCameraPreview(!showCameraPreview)} 
+          style={{ padding: 4 }}
+          accessibilityLabel="Toggle Camera Mirror"
+        >
+          <Ionicons 
+            name={showCameraPreview ? "videocam" : "videocam-off"} 
+            size={22} 
+            color={showCameraPreview ? theme.tint : theme.textSecondary} 
+          />
+        </TouchableOpacity>
       </View>
       <ScrollView contentContainerStyle={styles.scrollContent} keyboardShouldPersistTaps="handled">
 
-        {/* Detection Status Panel (replaces frozen camera view) */}
+        {/* Detection Status Panel with Live Camera Mirror */}
         <View style={[styles.detectionPanel, { backgroundColor: theme.card }]}>
           {isDetecting ? (
             <>
-              <Animated.View style={[styles.eyeCircle, { backgroundColor: theme.secondary + '20', transform: [{ scale: pulseAnim }] }]}>
-                <Animated.Text style={[styles.eyeEmoji, { opacity: blinkFlashAnim }]}>👁️</Animated.Text>
-              </Animated.View>
-              <Text style={[styles.activeLabel, { color: theme.secondary }]}>Detection Active</Text>
+              {showCameraPreview && permission?.granted ? (
+                <View style={styles.cameraContainer}>
+                  <CameraView
+                    style={styles.cameraView}
+                    facing="front"
+                    active={isDetecting}
+                  />
+                  {/* Subtle target face oval outline */}
+                  <View style={styles.faceTargetOval} />
+                  {/* Live Scanline Animation */}
+                  <Animated.View
+                    style={[
+                      styles.scanLine,
+                      {
+                        transform: [
+                          {
+                            translateY: scanLineAnim.interpolate({
+                              inputRange: [0, 1],
+                              outputRange: [0, 180],
+                            }),
+                          },
+                        ],
+                      },
+                    ]}
+                  />
+                  <View style={styles.cameraLiveBadge}>
+                    <View style={styles.redDot} />
+                    <Text style={styles.cameraBadgeText}>AI VISION ACTIVE</Text>
+                  </View>
+                </View>
+              ) : (
+                <Animated.View style={[styles.eyeCircle, { backgroundColor: theme.secondary + '20', transform: [{ scale: pulseAnim }] }]}>
+                  <Animated.Text style={[styles.eyeEmoji, { opacity: blinkFlashAnim }]}>👁️</Animated.Text>
+                </Animated.View>
+              )}
+
+              <Text style={[styles.activeLabel, { color: theme.secondary, marginTop: 10 }]}>Detection Active</Text>
               <Text style={[styles.activeSub, { color: theme.textSecondary }]}>Keep your face in front of the camera</Text>
 
               {/* Live Stats */}
@@ -418,6 +480,68 @@ const styles = StyleSheet.create({
   eyeCircle: {
     width: 120, height: 120, borderRadius: 60,
     justifyContent: 'center', alignItems: 'center', marginBottom: 16,
+  },
+  cameraContainer: {
+    width: 220,
+    height: 180,
+    borderRadius: 20,
+    overflow: 'hidden',
+    position: 'relative',
+    marginBottom: 12,
+    borderWidth: 2,
+    borderColor: '#6366F1',
+    backgroundColor: '#000',
+  },
+  cameraView: {
+    width: '100%',
+    height: '100%',
+  },
+  faceTargetOval: {
+    position: 'absolute',
+    top: 20,
+    left: 45,
+    width: 130,
+    height: 140,
+    borderRadius: 65,
+    borderWidth: 1.5,
+    borderColor: 'rgba(255, 255, 255, 0.4)',
+    borderStyle: 'dashed',
+  },
+  scanLine: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    height: 2,
+    backgroundColor: '#06B6D4',
+    shadowColor: '#06B6D4',
+    shadowOffset: { width: 0, height: 0 },
+    shadowOpacity: 0.8,
+    shadowRadius: 6,
+    elevation: 4,
+  },
+  cameraLiveBadge: {
+    position: 'absolute',
+    top: 8,
+    right: 8,
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: 'rgba(0, 0, 0, 0.65)',
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 8,
+    gap: 5,
+  },
+  redDot: {
+    width: 7,
+    height: 7,
+    borderRadius: 4,
+    backgroundColor: '#EF4444',
+  },
+  cameraBadgeText: {
+    color: '#FFFFFF',
+    fontSize: 9,
+    fontWeight: '700',
+    letterSpacing: 0.5,
   },
   eyeEmoji: { fontSize: 56 },
   activeLabel: { fontSize: 20, fontWeight: 'bold', marginBottom: 6 },
