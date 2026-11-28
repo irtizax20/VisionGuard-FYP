@@ -89,3 +89,12 @@ android/.cxx/
 android/app/.cxx/
 ios/build/
 ios/Pods/
+
+# Local Firebase Android config & JVM/build crash logs
+android/app/google-services.json
+hs_err_pid*.log
+replay_pid*.log
+android/hs_err_pid*.log
+android/replay_pid*.log
+build-*.log
+*.patch

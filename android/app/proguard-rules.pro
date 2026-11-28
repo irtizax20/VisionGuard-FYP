@@ -11,4 +11,19 @@
 -keep class com.swmansion.reanimated.** { *; }
 -keep class com.facebook.react.turbomodule.** { *; }
 
-# Add any project specific keep options here:
+# Keep all VisionGuard native modules (prevents R8 from stripping them)
+-keep class com.wajahat001.blinkfit.** { *; }
+
+# Keep React Native bridge classes
+-keep class com.facebook.react.bridge.** { *; }
+-keep class com.facebook.react.modules.** { *; }
+
+# Keep ML Kit face detection
+-keep class com.google.mlkit.vision.face.** { *; }
+-keep class com.google.mlkit.vision.common.** { *; }
+
+# Keep CameraX
+-keep class androidx.camera.** { *; }
+
+# Keep ExperimentalGetImage annotation
+-keepattributes *Annotation*
