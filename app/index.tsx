@@ -23,7 +23,7 @@ export default function Index() {
   if (__DEV__ && showEmergencyOptions) {
     return (
       <View style={[styles.emergency, { backgroundColor: colors.background }] }>
-        <Text style={[styles.title, { color: colors.text }]}>DEV: App Loading Issue 🚨</Text>
+        <Text style={[styles.title, { color: colors.text }]}>DEV: App loading issue</Text>
         <Text style={[styles.subtitle, { color: colors.textSecondary }]}>Development bypass options:</Text>
         
         <TouchableOpacity 
@@ -51,7 +51,7 @@ export default function Index() {
             }
           }}
         >
-          <Text style={[styles.buttonText, { color: '#fff' }]}>🧪 Test Blink Detection</Text>
+          <Text style={[styles.buttonText, { color: '#fff' }]}>Test blink detection</Text>
         </TouchableOpacity>
       </View>
     );

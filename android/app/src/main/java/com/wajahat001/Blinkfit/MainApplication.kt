@@ -31,6 +31,7 @@ class MainApplication : Application(), ReactApplication {
             packages.add(BlinkDetectionPackage())
             packages.add(TTSSettingsPackage())
             packages.add(VisionGuardOverlayPackage())
+            packages.add(DeviceAdminPackage())
             return packages
           }
 

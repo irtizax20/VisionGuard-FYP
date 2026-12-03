@@ -204,13 +204,13 @@ export class CategoryManager {
     if (screenTimeHours > maxHours) {
       switch (style) {
         case 'playful':
-          recommendations.push("🎮 You've had enough screen time today! Time for outdoor fun!");
+          recommendations.push("You've had enough screen time today. Time for some outdoor fun.");
           break;
         case 'professional':
-          recommendations.push("⏰ Consider reducing daily screen time to improve productivity");
+          recommendations.push("Consider reducing daily screen time to improve productivity.");
           break;
         case 'gentle':
-          recommendations.push("🌸 Perhaps it's time to take a longer break from screens");
+          recommendations.push("Perhaps it's time to take a longer break from screens.");
           break;
       }
     }
@@ -219,13 +219,13 @@ export class CategoryManager {
     if (metrics.breaks < 3) {
       switch (style) {
         case 'playful':
-          recommendations.push("☀️ Let's take more fun breaks! Your eyes love variety!");
+          recommendations.push("Let's take more fun breaks. Your eyes love variety.");
           break;
         case 'professional':
-          recommendations.push("📈 Regular breaks can boost your work performance");
+          recommendations.push("Regular breaks can boost your work performance.");
           break;
         case 'gentle':
-          recommendations.push("☕ Gentle reminder: frequent breaks help your vision");
+          recommendations.push("Gentle reminder: frequent breaks help your vision.");
           break;
       }
     }
@@ -234,13 +234,13 @@ export class CategoryManager {
     if (metrics.strainEvents > 2) {
       switch (style) {
         case 'playful':
-          recommendations.push("👁️ Your eyes are working too hard! Let's give them a rest!");
+          recommendations.push("Your eyes are working too hard. Let's give them a rest.");
           break;
         case 'professional':
-          recommendations.push("💼 Eye strain detected - consider the 20-20-20 rule");
+          recommendations.push("Eye strain detected. Consider the 20-20-20 rule.");
           break;
         case 'gentle':
-          recommendations.push("🌿 Your eyes seem tired - some gentle eye exercises might help");
+          recommendations.push("Your eyes seem tired. Some gentle eye exercises might help.");
           break;
       }
     }
@@ -249,13 +249,13 @@ export class CategoryManager {
     if (healthScore >= 80) {
       switch (style) {
         case 'playful':
-          recommendations.push("🎉 Amazing work! You're taking great care of your eyes!");
+          recommendations.push("Amazing work. You're taking great care of your eyes.");
           break;
         case 'professional':
-          recommendations.push("✅ Excellent eye health management - keep it up!");
+          recommendations.push("Excellent eye health management. Keep it up.");
           break;
         case 'gentle':
-          recommendations.push("🌟 You're doing wonderfully with your eye care routine");
+          recommendations.push("You're doing wonderfully with your eye care routine.");
           break;
       }
     }
@@ -271,19 +271,19 @@ export class CategoryManager {
     
     const messages = {
       break: {
-        playful: "🎈 Break time! Let's look at something far away!",
-        professional: "⏱️ Scheduled break: Look away from screen for 20 seconds",
-        gentle: "🌺 Time for a gentle break - rest your eyes for a moment"
+        playful: "Break time. Let's look at something far away.",
+        professional: "Scheduled break: look away from the screen for 20 seconds.",
+        gentle: "Time for a gentle break. Rest your eyes for a moment."
       },
       limit: {
-        playful: "🛑 Oops! You've reached your daily screen limit. Time to play!",
-        professional: "📊 Daily screen time limit reached - consider other activities",
-        gentle: "🕊️ You've used your recommended screen time for today"
+        playful: "You've reached your daily screen limit. Time to play.",
+        professional: "Daily screen time limit reached. Consider other activities.",
+        gentle: "You've used your recommended screen time for today."
       },
       strain: {
-        playful: "😴 Your eyes look sleepy! Let's give them some rest!",
-        professional: "⚠️ Eye strain detected - immediate break recommended",
-        gentle: "💆 Your eyes seem strained - please take a moment to relax"
+        playful: "Your eyes look sleepy. Let's give them some rest.",
+        professional: "Eye strain detected. Immediate break recommended.",
+        gentle: "Your eyes seem strained. Please take a moment to relax."
       }
     };
     

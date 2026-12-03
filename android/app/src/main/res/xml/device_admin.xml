@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Device administrator policies used by Vision Guard.
+
+  force-lock lets the app call DevicePolicyManager.lockNow() so a guardian
+  lock or an enforced rest break can lock the phone screen. No password,
+  wipe or camera policies are requested, which keeps the permission request
+  narrow and understandable for reviewers and users.
+-->
+<device-admin xmlns:android="http://schemas.android.com/apk/res/android">
+    <uses-policies>
+        <force-lock />
+        <watch-login />
+    </uses-policies>
+</device-admin>

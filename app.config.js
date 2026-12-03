@@ -18,6 +18,9 @@ module.exports = ({ config = {} }) => ({
       firebaseMessagingSenderId: process.env.FIREBASE_MESSAGING_SENDER_ID,
       firebaseAppId: process.env.FIREBASE_APP_ID,
       firebaseMeasurementId: process.env.FIREBASE_MEASUREMENT_ID,
+      // Live nearby eye-care directory (Google Places API New).
+      // Leave empty to use the bundled offline directory.
+      googlePlacesApiKey: process.env.GOOGLE_PLACES_API_KEY || '',
     },
     plugins: [
       ...(appJson.expo?.plugins || []),

@@ -38,6 +38,10 @@ export const PARENT_VERIFICATION_FIREBASE_CONFIG = {
   measurementId: getEnvVar('firebaseMeasurementId')
 } as const;
 
+// Google Places API (New) — live nearby eye-care directory.
+// Add GOOGLE_PLACES_API_KEY to .env; see services/PlacesService.ts for setup.
+export const GOOGLE_PLACES_API_KEY = getEnvVar('googlePlacesApiKey', '');
+
 // App Configuration
 export const APP_CONFIG = {
   name: "Vision Guard",
@@ -52,5 +56,6 @@ export const ENCRYPTION_KEY = getEnvVar('encryptionKey', 'VisionGuard-Face-Encry
 export default {
   FIREBASE_CONFIG,
   APP_CONFIG,
-  ENCRYPTION_KEY
+  ENCRYPTION_KEY,
+  GOOGLE_PLACES_API_KEY,
 };

@@ -132,7 +132,7 @@ class BiometricAuthService {
       const isAvailable = await this.isBiometricAvailable();
       if (!isAvailable) {
         Alert.alert(
-          '🔒 Biometric Authentication',
+          'Biometric authentication',
           'Biometric authentication is not available on this device. Please enable Face ID, fingerprint, or other biometric authentication in your device settings.',
           [{ text: 'OK' }]
         );
@@ -150,7 +150,7 @@ class BiometricAuthService {
         const typeString = 'Face ID';
         
         Alert.alert(
-          '✅ Success',
+          'Success',
           `${typeString} authentication has been enabled for Vision Guard. You can now use it to quickly access the app.`,
           [{ text: 'Great!' }]
         );
@@ -158,7 +158,7 @@ class BiometricAuthService {
         return true;
       } else {
         Alert.alert(
-          '❌ Setup Failed',
+          'Setup failed',
           'Biometric authentication setup was cancelled or failed. You can try again later in Settings.',
           [{ text: 'OK' }]
         );
@@ -167,7 +167,7 @@ class BiometricAuthService {
     } catch (error) {
       console.error('❌ Error enabling biometric auth:', error);
       Alert.alert(
-        '❌ Error',
+        'Error',
         'There was an error setting up biometric authentication. Please try again.',
         [{ text: 'OK' }]
       );
