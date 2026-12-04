@@ -15,7 +15,7 @@ export default function Footer() {
         </Text>
       </Pressable>
 
-      <Pressable style={styles.iconContainer} onPress={() => router.replace('/(tabs)/Report')}>
+      <Pressable style={styles.iconContainer} onPress={() => router.replace('/(tabs)/report' as never)}>
         <Ionicons name="document-text-outline" size={24} color={colors.text} />
         <Text style={[styles.label, { color: colors.text }]}>Report</Text>
       </Pressable>

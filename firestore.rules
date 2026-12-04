@@ -32,6 +32,13 @@ service cloud.firestore {
     function canAccess(userId) {
       return isOwner(userId) || isParent(userId);
     }
+
+    // Fields a linked guardian may change on a child's profile. Everything else
+    // on the child document stays owner-only.
+    function isGuardianControlUpdate() {
+      return request.resource.data.diff(resource.data).affectedKeys()
+        .hasOnly(['isLocked', 'screenTimeLimitEnabled', 'screenTimeLimitHours', 'networkPaused']);
+    }
     
     // Validate email format
     function isValidEmail(email) {
@@ -73,10 +80,14 @@ service cloud.firestore {
       
       // Allow update only for owner
       // Also allow authenticated users to update parent's childrenCount/children array (for child signup)
+      // And allow a linked guardian to change only the parental-control fields.
       allow update: if (isOwner(userId) &&
                        isValidSize() &&
                        request.resource.data.uid == resource.data.uid &&
                        request.resource.data.email == resource.data.email) ||
+                      (isParent(userId) &&
+                       isValidSize() &&
+                       isGuardianControlUpdate()) ||
                       (isAuthenticated() &&
                        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['childrenCount', 'children']) &&
                        resource.data.category in ['adult', 'old']);
@@ -194,7 +205,70 @@ service cloud.firestore {
       allow delete: if isAuthenticated() && 
                      resource.data.userId == request.auth.uid;
     }
-    
+
+    // ========================================
+    // EYE HEALTH DAILY AGGREGATES
+    // ========================================
+
+    match /eye_health_daily/{entryId} {
+      // Owner or linked guardian (parent report reads these rows).
+      allow read: if isAuthenticated() && canAccess(resource.data.userId);
+
+      // The child app writes its own daily aggregate.
+      allow create, update: if isAuthenticated() &&
+                             request.resource.data.userId == request.auth.uid &&
+                             isValidSize();
+
+      allow delete: if isAuthenticated() &&
+                     resource.data.userId == request.auth.uid;
+    }
+
+    // ========================================
+    // EYE EXERCISES
+    // ========================================
+
+    match /eyeExercises/{exerciseId} {
+      allow read: if isAuthenticated() && canAccess(resource.data.userId);
+
+      allow create: if isAuthenticated() &&
+                     request.resource.data.userId == request.auth.uid &&
+                     isValidSize();
+
+      // Completion records are immutable.
+      allow update, delete: if false;
+    }
+
+    // ========================================
+    // BLINK SESSIONS
+    // ========================================
+
+    match /blinkSessions/{sessionId} {
+      allow read: if isAuthenticated() && canAccess(resource.data.userId);
+
+      allow create: if isAuthenticated() &&
+                     request.resource.data.userId == request.auth.uid &&
+                     isValidSize();
+
+      allow update, delete: if false;
+    }
+
+    // ========================================
+    // ACTIVITY LOG (guardian feed)
+    // ========================================
+
+    match /activityLog/{logId} {
+      allow read: if isAuthenticated() &&
+                   (resource.data.parentUid == request.auth.uid ||
+                    resource.data.userId == request.auth.uid);
+
+      allow create: if isAuthenticated() &&
+                     (request.resource.data.parentUid == request.auth.uid ||
+                      request.resource.data.userId == request.auth.uid) &&
+                     isValidSize();
+
+      allow update, delete: if false;
+    }
+
     // ========================================
     // USER BASELINES
     // ========================================
@@ -363,13 +437,26 @@ service cloud.firestore {
                      request.resource.data.status == 'pending' &&
                      request.resource.data.keys().hasAll(['parentEmail', 'child', 'createdAt', 'expiresAt']);
       
-      // Allow update only if user is the parent and only changing status
-      allow update: if isAuthenticated() && 
-                     request.auth.token.email == resource.data.parentEmail &&
-                     request.resource.data.status in ['verified', 'approved', 'rejected', 'expired', 'completed'] &&
-                     request.resource.data.parentEmail == resource.data.parentEmail &&
-                     request.resource.data.child == resource.data.child &&
-                     isValidSize();
+      // Allow update in three controlled cases:
+      // 1. A signed-in parent approves/rejects from the parent dashboard.
+      // 2. The child verifies the OTP before their account exists (the token is
+      //    unguessable and the OTP is checked by the client).
+      // 3. The newly created child marks the flow completed.
+      allow update: if isValidSize() && (
+                     (isAuthenticated() &&
+                      request.auth.token.email == resource.data.parentEmail &&
+                      request.resource.data.status in ['verified', 'approved', 'rejected', 'expired', 'completed'] &&
+                      request.resource.data.parentEmail == resource.data.parentEmail &&
+                      request.resource.data.child == resource.data.child) ||
+                     (resource.data.status == 'pending' &&
+                      request.resource.data.status == 'approved' &&
+                      request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status'])) ||
+                     (isAuthenticated() &&
+                      resource.data.status in ['approved', 'verified'] &&
+                      request.resource.data.status == 'completed' &&
+                      request.resource.data.childUid == request.auth.uid &&
+                      request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'completedAt', 'childUid']))
+                   );
       
       // No delete allowed
       allow delete: if false;

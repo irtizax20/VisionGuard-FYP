@@ -1,4 +1,4 @@
-import { doc, getDoc, setDoc } from 'firebase/firestore';
+import { addDoc, collection, doc, getDoc, setDoc, Timestamp } from 'firebase/firestore';
 import { auth, db } from '../firebase/firebaseConfig';
 import { BlinkDetectionResult } from './BlinkDetectionService';
 
@@ -119,6 +119,33 @@ class BlinkTrackingService {
     } catch (error) {
       console.error('[BlinkTrackingService] ❌ Auto-rotation failed:', error);
       // Don't throw - allow app to continue without rotation
+    }
+  }
+
+  /**
+   * Save a single blink-check result for the parent dashboard and reports.
+   * The weekly aggregate in `blinks/{uid}` remains the source for the child's
+   * own history; this flat collection gives guardians a dated session list.
+   */
+  async saveBlinkSession(result: BlinkDetectionResult): Promise<void> {
+    const user = auth.currentUser;
+    if (!user) return;
+
+    try {
+      await addDoc(collection(db, 'blinkSessions'), {
+        userId: user.uid,
+        timestamp: Timestamp.now(),
+        blinkCount: result.blinkCount,
+        durationSeconds: result.durationSeconds,
+        averageDistance: result.averageScreenDistance,
+        distanceMeasurements: result.distanceMeasurements,
+        blinkRate:
+          result.durationSeconds > 0
+            ? (result.blinkCount * 60) / result.durationSeconds
+            : 0,
+      });
+    } catch (error) {
+      console.warn('[BlinkTrackingService] Failed to save blink session:', error);
     }
   }
 

@@ -10,7 +10,6 @@ import { SafeAsyncStorage, safeParseInt } from '../utils/errorHandling';
 import Logger from '../utils/logger';
 
 const { ScreenTimeTracker } = NativeModules;
-const FACE_KEY = 'faceVerificationCompleted';
 
 // Types for daily/weekly usage hooks
 export interface DailyUsageAppItem {
@@ -217,20 +216,7 @@ export const ScreenTimeProvider: React.FC<{ children: React.ReactNode }> = ({ ch
       const user = auth.currentUser;
       if (!user) return;
 
-      let faceVerified;
-      try {
-        faceVerified = await SafeAsyncStorage.getItem(FACE_KEY);
-      } catch (storageError) {
-        console.error('[ScreenTimeContext] Failed to check face verification:', storageError);
-        return;
-      }
-      
-      if (faceVerified !== 'true') {
-        // Not verified yet; will try again on next trigger
-        return;
-      }
-
-      console.log('[ScreenTimeContext] Face verified - initializing screen time tracking');
+      console.log('[ScreenTimeContext] Initializing screen time tracking');
       
       // ScreenTimeSyncService should already be initialized by auth state handler
       // Wait for data from Firestore to be loaded into AsyncStorage & native
@@ -402,18 +388,9 @@ export const ScreenTimeProvider: React.FC<{ children: React.ReactNode }> = ({ ch
           return;
         }
 
-        // CRITICAL: Check if face verification is done before initializing
-        try {
-          const faceVerified = await SafeAsyncStorage.getItem(FACE_KEY);
-          if (faceVerified !== 'true') {
-            console.log('[ScreenTimeContext] Face verification pending - skipping initial load to prevent crash');
-            return;
-          }
-        } catch (faceCheckError) {
-          console.error('[ScreenTimeContext] Failed to check face verification:', faceCheckError);
-          return; // Exit safely
-        }
-
+        // Authentication is the only requirement. Face verification was
+        // removed from the sign-in flow, so gating on it here would leave
+        // screen-time tracking permanently disabled.
         console.log('[ScreenTimeContext] Loading initial screen time data...');
         
         // Check permission first
@@ -536,22 +513,8 @@ export const ScreenTimeProvider: React.FC<{ children: React.ReactNode }> = ({ ch
             }
           }
           
-          // NOW check face verification status
-          const faceVerified = await AsyncStorage.getItem('faceVerificationCompleted');
-          
-          if (faceVerified === 'true') {
-            console.log('[ScreenTimeContext] Face verified - keeping cache for persistent display');
-            // Cache remains for quick access on next app start
-            // User will navigate to main dashboard (handled by face-verification.tsx)
-          } else {
-            console.log('[ScreenTimeContext] Face verification pending - will clear cache after verification fails');
-            
-            // DON'T clear cache here - let face-verification.tsx handle it
-            // Data is already displayed above, cache will be cleared only if verification fails
-            // (handled by face-verification.tsx on verification failure)
-            console.log('[ScreenTimeContext] ✅ Data displayed - awaiting face verification result');
-            // User will be shown face verification screen (navigation handled elsewhere)
-          }
+          // Screen time is available to every signed-in user.
+          console.log('[ScreenTimeContext] Screen time loaded for the active user');
         } catch (error) {
           console.warn('[ScreenTimeContext] Failed to fetch screen time:', error);
         }

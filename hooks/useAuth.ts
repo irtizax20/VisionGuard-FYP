@@ -1,4 +1,3 @@
-import AsyncStorage from '@react-native-async-storage/async-storage';
 import { onAuthStateChanged, User } from 'firebase/auth';
 import { useEffect, useState } from 'react';
 import { auth } from '../firebase/firebaseConfig';
@@ -6,13 +5,21 @@ import { auth } from '../firebase/firebaseConfig';
 interface AuthState {
     user: User | null;
     isAuthenticated: boolean;
+    /**
+     * Kept for backwards compatibility with older screens. Face verification
+     * is no longer part of the auth flow, so this mirrors `isAuthenticated`.
+     */
     isFaceVerified: boolean;
     isLoading: boolean;
 }
 
 /**
- * Custom hook to manage authentication state
- * Checks both Firebase authentication and face verification status
+ * Tracks Firebase authentication state.
+ *
+ * Face verification used to gate every protected route. It was removed from
+ * the login/signup flow because it was slow and unreliable in low light, and
+ * because it never provided a real security boundary. Account security is
+ * handled by Firebase Auth (email verification + password + rate limiting).
  */
 export function useAuth(): AuthState {
     const [authState, setAuthState] = useState<AuthState>({
@@ -23,7 +30,7 @@ export function useAuth(): AuthState {
     });
 
     useEffect(() => {
-        const checkAuthAndVerification = async (user: User | null) => {
+        const unsubscribe = onAuthStateChanged(auth, (user: User | null) => {
             if (!user) {
                 setAuthState({
                     user: null,
@@ -34,28 +41,13 @@ export function useAuth(): AuthState {
                 return;
             }
 
-            // User is authenticated, now check face verification
-            try {
-                const faceVerified = await AsyncStorage.getItem('faceVerificationCompleted');
-                setAuthState({
-                    user,
-                    isAuthenticated: true,
-                    isFaceVerified: faceVerified === 'true',
-                    isLoading: false,
-                });
-            } catch (error) {
-                console.error('Error checking face verification:', error);
-                setAuthState({
-                    user,
-                    isAuthenticated: true,
-                    isFaceVerified: false,
-                    isLoading: false,
-                });
-            }
-        };
-
-        // Subscribe to auth state changes
-        const unsubscribe = onAuthStateChanged(auth, checkAuthAndVerification);
+            setAuthState({
+                user,
+                isAuthenticated: true,
+                isFaceVerified: true,
+                isLoading: false,
+            });
+        });
 
         return () => unsubscribe();
     }, []);

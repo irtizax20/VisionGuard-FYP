@@ -8,63 +8,49 @@ interface ProtectedRouteProps {
     children: React.ReactNode;
 }
 
-
+/**
+ * Redirects unauthenticated users to Login. It deliberately does not check
+ * face verification: that gate was removed from the auth flow.
+ */
 export default function ProtectedRoute({ children }: ProtectedRouteProps) {
-    const { user, isAuthenticated, isFaceVerified, isLoading } = useAuth();
+    const { user, isAuthenticated, isLoading } = useAuth();
     const { colors } = useTheme();
     const router = useRouter();
 
     useEffect(() => {
-        if (isLoading) return; // Wait for auth check to complete
+        if (isLoading) return; // Wait for the auth check to complete
 
         if (!isAuthenticated || !user) {
-            console.log('🔒 Not authenticated, redirecting to login');
             try {
                 router.replace('/(auth)/Login');
             } catch (error) {
                 console.error('Navigation error:', error);
             }
-            return;
         }
+    }, [isAuthenticated, isLoading, user, router]);
 
-        if (!isFaceVerified) {
-            console.log('🔒 Face verification required, redirecting');
-            try {
-                router.replace('/(auth)/face-verification');
-            } catch (error) {
-                console.error('Navigation error:', error);
-            }
-            return;
-        }
-
-        console.log('✅ User authenticated and verified');
-    }, [isAuthenticated, isFaceVerified, isLoading, user, router]);
-
-    // Show loading state while checking auth
     if (isLoading) {
         return (
             <View style={[styles.container, { backgroundColor: colors.background }]}>
                 <ActivityIndicator size="large" color={colors.primary} />
                 <Text style={[styles.text, { color: colors.text }]}>
-                    Verifying authentication...
+                    Checking your session…
                 </Text>
             </View>
         );
     }
 
-    // Show loading while redirecting
-    if (!isAuthenticated || !isFaceVerified) {
+    if (!isAuthenticated || !user) {
         return (
             <View style={[styles.container, { backgroundColor: colors.background }]}>
                 <ActivityIndicator size="large" color={colors.primary} />
                 <Text style={[styles.text, { color: colors.text }]}>
-                    Redirecting...
+                    Redirecting to sign in…
                 </Text>
             </View>
         );
     }
 
-    // User is authenticated and verified, render protected content
     return <>{children}</>;
 }
 
