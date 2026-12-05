@@ -2,9 +2,9 @@
 <!--
   72dp outer FrameLayout = total touch area (contains both the bubble + X button)
   56dp inner FrameLayout (drag_handle) = the draggable eye bubble
-  22dp TextView (btn_close_bubble) = the independent close button (top-right corner)
+  22dp ImageView (btn_close_bubble) = the independent close button (top-right)
 
-  Touch listener is on drag_handle ONLY → X button receives clicks freely.
+  Touch listener is on drag_handle ONLY → the close button receives clicks freely.
 -->
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="72dp"
@@ -27,34 +27,25 @@
         android:clickable="true"
         android:focusable="true">
 
-        <TextView
-            android:layout_width="match_parent"
-            android:layout_height="match_parent"
-            android:text="👁️"
-            android:textSize="24sp"
-            android:gravity="center"
-            android:padding="4dp" />
+        <ImageView
+            android:layout_width="26dp"
+            android:layout_height="26dp"
+            android:layout_gravity="center"
+            android:contentDescription="VisionGuard is monitoring"
+            android:src="@drawable/ic_eye_bubble" />
 
     </FrameLayout>
 
-    <!--
-      Close (×) button — top-right corner of the 72dp outer frame.
-      NOT inside drag_handle, so it receives touch events independently.
-      Rounded with a dark semi-transparent circle.
-    -->
-    <TextView
+    <!-- Close button - top-right corner of the 72dp outer frame. -->
+    <ImageView
         android:id="@+id/btn_close_bubble"
         android:layout_width="22dp"
         android:layout_height="22dp"
         android:layout_gravity="top|end"
-        android:text="✕"
-        android:textSize="11sp"
-        android:textColor="#FFFFFF"
-        android:gravity="center"
-        android:textStyle="bold"
         android:background="#CC333333"
-        android:clickable="true"
-        android:focusable="true"
-        android:elevation="8dp" />
+        android:contentDescription="Hide monitoring bubble"
+        android:elevation="8dp"
+        android:padding="5dp"
+        android:src="@drawable/ic_close_bubble" />
 
 </FrameLayout>
