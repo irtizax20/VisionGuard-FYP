@@ -3,6 +3,7 @@ import * as Device from 'expo-device';
 import * as Notifications from 'expo-notifications';
 import { Platform } from 'react-native';
 import CategoryManager from './CategoryManager';
+import EyeHealthHistoryService from './EyeHealthHistoryService';
 
 export interface DailyEyeHealthMetrics {
   date: string;
@@ -82,8 +83,8 @@ class DailySummaryService {
       // Schedule new daily notification at 8 PM
       this.notificationId = await Notifications.scheduleNotificationAsync({
         content: {
-          title: "📊 Your Daily Eye Health Summary",
-          body: "See how your eyes did today and get personalized tips!",
+          title: "Your daily eye health summary",
+          body: "See how your eyes did today and get personalized tips.",
           sound: true,
           priority: Notifications.AndroidNotificationPriority.HIGH,
           data: {
@@ -127,8 +128,36 @@ class DailySummaryService {
   // Calculate daily metrics
   async calculateDailyMetrics(date?: string): Promise<DailyEyeHealthMetrics> {
     const targetDate = date || new Date().toDateString();
-    
+    const parsedDate = date ? new Date(date) : new Date();
+    const validDate = Number.isNaN(parsedDate.getTime()) ? new Date() : parsedDate;
+
     try {
+      // Prefer the camera-measured history. The legacy event log below is only
+      // used for days that have no measured samples (e.g. before monitoring).
+      const measured = await EyeHealthHistoryService.getDay(validDate);
+      if (measured.hasData) {
+        const screenTime = measured.screenTimeSec;
+        const estimatedBlinks = Math.round(measured.avgBlinkRate * (screenTime / 60));
+        const recommendations = this.generateRecommendations({
+          screenTime,
+          breaks: measured.breaks,
+          strainEvents: measured.distanceViolations,
+          healthScore: measured.healthScore,
+        });
+        const metrics: DailyEyeHealthMetrics = {
+          date: targetDate,
+          screenTime,
+          estimatedBlinks,
+          breaksTaken: measured.breaks,
+          eyeStrainEvents: measured.distanceViolations,
+          averageScreenDistance: measured.avgDistanceCm || 35,
+          healthScore: measured.healthScore,
+          recommendations,
+        };
+        await AsyncStorage.setItem(`daily_metrics_${targetDate}`, JSON.stringify(metrics));
+        return metrics;
+      }
+
       // Get screen time
       const screenTimeKey = `screenTime_${targetDate}`;
       const screenTimeData = await AsyncStorage.getItem(screenTimeKey);
@@ -149,7 +178,7 @@ class DailySummaryService {
       const estimatedBlinks = blinks > 0 ? blinks : Math.floor((screenTime / 60) * 17);
 
       // Calculate average screen distance (simulated for now)
-      const averageScreenDistance = 45; // Default 45cm
+      const averageScreenDistance = 35; // Comfortable phone viewing target (35 cm)
 
       // Calculate health score
       const healthScore = this.calculateHealthScore({
@@ -192,7 +221,7 @@ class DailySummaryService {
         estimatedBlinks: 0,
         breaksTaken: 0,
         eyeStrainEvents: 0,
-        averageScreenDistance: 45,
+        averageScreenDistance: 35,
         healthScore: 50,
         recommendations: ['Take regular breaks from screen time'],
       };
@@ -284,13 +313,16 @@ class DailySummaryService {
         timeText = `${minutes}m`;
       }
 
-      const healthEmoji = todayMetrics.healthScore >= 80 ? '🟢' : 
-                         todayMetrics.healthScore >= 60 ? '🟡' : '🔴';
+      const healthLabel = todayMetrics.healthScore >= 80
+        ? 'Good'
+        : todayMetrics.healthScore >= 60
+          ? 'Fair'
+          : 'Needs attention';
 
       await Notifications.scheduleNotificationAsync({
         content: {
-          title: `📊 Today's Eye Health Summary`,
-          body: `${healthEmoji} Score: ${todayMetrics.healthScore}/100 | Screen time: ${timeText} | ${todayMetrics.breaksTaken} breaks taken`,
+          title: "Today's eye health summary",
+          body: `${healthLabel} — Score: ${todayMetrics.healthScore}/100 · Screen time: ${timeText} · ${todayMetrics.breaksTaken} breaks taken`,
           sound: 'default',
           priority: Notifications.AndroidNotificationPriority.HIGH,
           data: { 

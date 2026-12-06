@@ -28,6 +28,7 @@
     <uses-permission android:name="android.permission.WAKE_LOCK"/>
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM"/>
+    <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT"/>
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS"/>
 
     <!-- ✅ Allow queries to open settings/browser -->
@@ -66,6 +67,8 @@
             android:windowSoftInputMode="adjustResize"
             android:theme="@style/Theme.App.SplashScreen"
             android:exported="true"
+            android:showWhenLocked="true"
+            android:turnScreenOn="true"
             android:screenOrientation="portrait">
 
             <!-- Launcher -->
@@ -88,7 +91,19 @@
             android:name=".ScreenTimeService"
             android:enabled="true"
             android:exported="false"
+            android:stopWithTask="false"
             android:foregroundServiceType="dataSync"/>
+
+        <!-- AlarmManager safety net for the continuous-use schedule -->
+        <receiver
+            android:name=".ScreenTimeAlarmReceiver"
+            android:enabled="true"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="com.wajahat001.blinkfit.SCHEDULED_CHECK"/>
+                <action android:name="com.wajahat001.blinkfit.SCHEDULED_RESTART"/>
+            </intent-filter>
+        </receiver>
 
         <!-- Vision Guard Background Camera Service -->
         <service
@@ -105,6 +120,21 @@
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED"/>
                 <action android:name="android.intent.action.QUICKBOOT_POWERON"/>
+            </intent-filter>
+        </receiver>
+
+        <!-- Device Administrator Receiver (guardian lock + enforced rest) -->
+        <receiver
+            android:name=".VisionGuardDeviceAdminReceiver"
+            android:permission="android.permission.BIND_DEVICE_ADMIN"
+            android:exported="true"
+            android:label="@string/app_name"
+            android:description="@string/device_admin_description">
+            <meta-data
+                android:name="android.app.device_admin"
+                android:resource="@xml/device_admin"/>
+            <intent-filter>
+                <action android:name="android.app.action.DEVICE_ADMIN_ENABLED"/>
             </intent-filter>
         </receiver>
 

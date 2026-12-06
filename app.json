@@ -5,24 +5,24 @@
     "version": "1.0.0",
     "scheme": "visionguard",
     "orientation": "portrait",
-    "icon": "./assets/logo.png",
+    "icon": "./assets/icon.png",
     "userInterfaceStyle": "automatic",
     "splash": {
-      "image": "./assets/logo.png",
+      "image": "./assets/splash.png",
       "resizeMode": "contain",
       "backgroundColor": "#2B383D"
     },
     "newArchEnabled": true,
     "ios": {
       "supportsTablet": true,
-      "bundleIdentifier": "com.irtiza001.visionguard"
+      "bundleIdentifier": "com.wajahat001.blinkfit"
     },
     "android": {
       "adaptiveIcon": {
-        "foregroundImage": "./assets/logo.png",
-        "backgroundColor": "#2B383D"
+        "foregroundImage": "./assets/adaptive-icon.png",
+        "backgroundColor": "#022A2B"
       },
-      "package": "com.irtiza001.visionguard",
+      "package": "com.wajahat001.blinkfit",
       "permissions": [
         "CAMERA",
         "PACKAGE_USAGE_STATS",

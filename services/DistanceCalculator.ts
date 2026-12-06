@@ -33,7 +33,9 @@ export class DistanceCalculator {
   private ipdCm: number = 6.3;
   private history: number[] = [];
   private readonly windowSize: number = 5;
-  private readonly thresholdCm: number = 30.0; // Distance < 30cm indicates eye strain risk
+  // A 35 cm viewing distance is the comfortable target for phone screens.
+  // Readings closer than this are flagged as an eye-strain risk.
+  private readonly thresholdCm: number = 35.0;
 
   /**
    * Set user age to dynamically calibrate interpupillary reference distance.
@@ -61,7 +63,7 @@ export class DistanceCalculator {
     // Sanity check for detection errors
     if (pixelDistance <= 0) {
       return {
-        distanceCm: this.getMedian() || 40,
+        distanceCm: this.getMedian() || 35,
         confidence: 0,
         isTooClose: false,
         rawDistanceCm: 0,

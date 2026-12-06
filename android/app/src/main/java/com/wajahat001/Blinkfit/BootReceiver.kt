@@ -7,44 +7,48 @@ import android.os.Build
 import android.util.Log
 
 /**
- * BootReceiver
- * 
- * Automatically recovers and restarts the VisionGuard ScreenTimeService upon
- * device reboot (RECEIVE_BOOT_COMPLETED).
- * 
- * Ensures continuous screen time tracking and break enforcement survive reboots.
+ * Restarts monitoring after a device reboot.
+ *
+ * The same `ScreenTimeTracker` preferences file is used by the service and the
+ * React Native bridge, so the restart decision sees the real armed/tracking
+ * state instead of a separate, never-written file.
  */
 class BootReceiver : BroadcastReceiver() {
 
     companion object {
         private const val TAG = "VisionGuardBootReceiver"
-        private const val PREFS_NAME = "ScreenTimeTrackerPrefs"
-        private const val KEY_TRACKING_ENABLED = "isTrackingEnabled"
+        private const val PREFS_NAME = "ScreenTimeTracker"
     }
 
     override fun onReceive(context: Context, intent: Intent) {
-        if (intent.action == Intent.ACTION_BOOT_COMPLETED || 
-            intent.action == "android.intent.action.QUICKBOOT_POWERON") {
-            
-            Log.d(TAG, "Device reboot completed. Checking if ScreenTimeService should resume...")
-            val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            val shouldTrack = prefs.getBoolean(KEY_TRACKING_ENABLED, true)
+        if (intent.action != Intent.ACTION_BOOT_COMPLETED &&
+            intent.action != "android.intent.action.QUICKBOOT_POWERON"
+        ) {
+            return
+        }
 
-            if (shouldTrack) {
-                val serviceIntent = Intent(context, ScreenTimeService::class.java)
-                try {
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                        context.startForegroundService(serviceIntent)
-                    } else {
-                        context.startService(serviceIntent)
-                    }
-                    Log.d(TAG, "ScreenTimeService restarted successfully after reboot.")
-                } catch (e: Exception) {
-                    Log.e(TAG, "Failed to restart ScreenTimeService on boot:", e)
-                }
+        Log.d(TAG, "Device reboot completed. Checking whether monitoring should resume...")
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val armed = prefs.getBoolean(ScreenTimeService.KEY_ENFORCED_BREAK_ARMED, false)
+        val wasActive = prefs.getBoolean("isServiceActive", false)
+
+        // A signed-out device is never restarted into a lock. A signed-in user
+        // whose tracking was active resumes screen-time monitoring.
+        if (!armed && !wasActive) {
+            Log.d(TAG, "Monitoring was not active before reboot. Not starting service.")
+            return
+        }
+
+        try {
+            val serviceIntent = Intent(context, ScreenTimeService::class.java)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                context.startForegroundService(serviceIntent)
             } else {
-                Log.d(TAG, "Tracking was disabled by user prior to reboot. Not starting service.")
+                context.startService(serviceIntent)
             }
+            Log.d(TAG, "ScreenTimeService restarted after reboot.")
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to restart ScreenTimeService on boot", e)
         }
     }
 }

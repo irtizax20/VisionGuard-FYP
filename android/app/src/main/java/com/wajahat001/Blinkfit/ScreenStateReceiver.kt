@@ -31,7 +31,17 @@ class ScreenStateReceiver : BroadcastReceiver() {
 
     private fun handleScreenOn(prefs: SharedPreferences) {
         val now = System.currentTimeMillis()
-        
+        val demoMode = prefs.getBoolean(ScreenTimeService.KEY_DEMO_MODE, false)
+
+        // A screen-off gap at least as long as the long-break threshold is a
+        // real break and resets continuous use. A quick glance away does not.
+        ContinuousUseClock.resume(prefs, now, demoMode)
+        if (prefs.getLong(ScreenTimeService.KEY_CONTINUOUS_ACCUMULATED, 0) == 0L &&
+            prefs.getLong(ScreenTimeService.KEY_LAST_SCREEN_OFF, 0) in 1..now
+        ) {
+            Log.d("ScreenTimeTracker", "Screen ON after a real break - clock reset")
+        }
+
         // CRITICAL: Move any pending seconds to total BEFORE starting new session
         // This ensures continuous counting across screen ON/OFF cycles
         val pendingSeconds = prefs.getLong("pendingSeconds", 0)
@@ -46,17 +56,27 @@ class ScreenStateReceiver : BroadcastReceiver() {
                 apply()
             }
         }
-        
+
         prefs.edit().apply {
             putLong("lastScreenOnTime", now)
             putBoolean("isScreenOn", true)
             apply()
         }
-        
+
         Log.d("ScreenTimeTracker", "Screen ON at ${Date(now)}")
     }
 
     private fun handleScreenOff(context: Context, prefs: SharedPreferences) {
+        val now = System.currentTimeMillis()
+
+        // Bank the live continuous segment and stop the clock while the screen
+        // is off. The gap is only counted again if the user returns within the
+        // long-break window (handled by ContinuousUseClock.resume).
+        ContinuousUseClock.pause(prefs, now)
+        prefs.edit()
+            .putLong(ScreenTimeService.KEY_LAST_SCREEN_OFF, now)
+            .apply()
+
         // FIXED: Only check if we have a valid lastScreenOnTime
         // Don't check isScreenOn flag because it might be stale
         val lastScreenOnTime = prefs.getLong("lastScreenOnTime", 0)
@@ -65,7 +85,6 @@ class ScreenStateReceiver : BroadcastReceiver() {
             return
         }
         
-        val now = System.currentTimeMillis()
         val sessionDurationMillis = now - lastScreenOnTime
         val sessionDurationSeconds = sessionDurationMillis / 1000
 

@@ -28,12 +28,13 @@ class NotificationService {
     break: 0,
   };
 
-  // Cooldown durations in milliseconds
+  // Cooldown durations in milliseconds. These mirror the shared screen-time
+  // schedule: distance checks every 30 minutes, breaks every hour.
   private baseCooldowns: Record<NotificationCategory, number> = {
-    distance: 5 * 60 * 1000, // 5 minutes
+    distance: 30 * 60 * 1000,
     blink: 15 * 60 * 1000,    // 15 minutes
-    screen_time: 30 * 60 * 1000, // 30 minutes
-    break: 20 * 60 * 1000,    // 20 minutes
+    screen_time: 60 * 60 * 1000, // 60 minutes
+    break: 60 * 60 * 1000,    // 60 minutes
   };
 
   private dismissCount: Record<NotificationCategory, number> = {
