@@ -13,9 +13,12 @@ class BlinkDetectionHelper {
     companion object {
         private const val TAG = "BlinkDetectionHelper"
         
-        // Blink detection parameters - using eye openness probability
-        private const val EYE_CLOSED_THRESHOLD = 0.3f // Below this = eyes closed (only 20% open)
-        private const val CONSEC_FRAMES = 2 // Frames needed to confirm blink (reduce false positives)
+        // Blink detection parameters - time-bounded hysteresis state machine
+        // so both quick natural blinks (1 frame) and slow blinks are counted.
+        private const val BLINK_START_OPENNESS = 0.50f
+        private const val BLINK_END_OPENNESS = 0.62f
+        private const val MIN_BLINK_MS = 50L
+        private const val MAX_BLINK_MS = 1000L
         
         // Distance calculation parameters
         // Improved focal length estimation (will be calibrated per device if possible)
@@ -29,8 +32,8 @@ class BlinkDetectionHelper {
     
     // Blink tracking state
     private var blinkCounter = 0
-    private var frameCounter = 0
     private var blinkInProgress = false
+    private var blinkStartedAt = 0L
     
     // Distance tracking with focal length calibration
     private val distanceMeasurements = mutableListOf<Float>()
@@ -41,48 +44,46 @@ class BlinkDetectionHelper {
      * This is more accurate than fake landmarks
      */
     fun processBlink(face: Face): Boolean {
-        // Get eye openness probabilities from ML Kit
         val leftEyeOpen = face.leftEyeOpenProbability
         val rightEyeOpen = face.rightEyeOpenProbability
-        
-        // Check if probabilities are available
+
         if (leftEyeOpen == null || rightEyeOpen == null) {
-            Log.w(TAG, "⚠️ Eye openness not available - ensure CLASSIFICATION_MODE_ALL is enabled")
             return false
         }
-        
-        // Average both eyes
+
         val avgEyeOpen = (leftEyeOpen + rightEyeOpen) / 2.0f
-        
-        Log.v(TAG, "Eye openness: $avgEyeOpen (Threshold: $EYE_CLOSED_THRESHOLD)")
-        
-        var blinkDetected = false
-        
-        // Eyes are closed when probability is below threshold
-        if (avgEyeOpen < EYE_CLOSED_THRESHOLD) {
-            // Eyes closed - start counting frames
-            if (!blinkInProgress) {
-                frameCounter++
-                
-                // Confirm blink after consecutive frames
-                if (frameCounter >= CONSEC_FRAMES) {
-                    blinkCounter++
-                    blinkInProgress = true
-                    blinkDetected = true
-                    frameCounter = 0 // Reset frame counter
-                    Log.d(TAG, "✅ Blink #$blinkCounter detected! (Eye openness: $avgEyeOpen)")
-                }
+        val now = System.currentTimeMillis()
+
+        if (!blinkInProgress) {
+            if (avgEyeOpen < BLINK_START_OPENNESS) {
+                blinkInProgress = true
+                blinkStartedAt = now
             }
-        } else {
-            // Eyes opened - reset blink state for next blink
-            if (blinkInProgress) {
-                Log.v(TAG, "Eyes reopened, ready for next blink")
-            }
-            blinkInProgress = false
-            frameCounter = 0
+            return false
         }
-        
+
+        val elapsed = now - blinkStartedAt
+        val reopened = avgEyeOpen > BLINK_END_OPENNESS
+        val timedOut = elapsed > MAX_BLINK_MS
+        if (!reopened && !timedOut) {
+            return false
+        }
+
+        var blinkDetected = false
+        if (elapsed in MIN_BLINK_MS..MAX_BLINK_MS) {
+            blinkCounter++
+            blinkDetected = true
+            Log.d(TAG, "✅ Blink #$blinkCounter detected! (avgEyeOpen=$avgEyeOpen, ${elapsed}ms)")
+        }
+
+        blinkInProgress = false
+        blinkStartedAt = 0L
         return blinkDetected
+    }
+
+    fun resetTransientBlinkState() {
+        blinkInProgress = false
+        blinkStartedAt = 0L
     }
     
     /**
@@ -155,8 +156,8 @@ class BlinkDetectionHelper {
     
     fun reset() {
         blinkCounter = 0
-        frameCounter = 0
         blinkInProgress = false
+        blinkStartedAt = 0L
         distanceMeasurements.clear()
         Log.d(TAG, "Helper reset")
     }

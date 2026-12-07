@@ -21,6 +21,41 @@ class MainActivity : ReactActivity() {
     SplashScreenManager.registerOnActivity(this)
     // @generated end expo-splashscreen
     super.onCreate(null)
+    AppVisibility.attach(this)
+    AppVisibility.isForeground = true
+  }
+
+  override fun onResume() {
+    super.onResume()
+    AppVisibility.attach(this)
+    AppVisibility.isForeground = true
+    // Device-owner builds can pin the app while a lock/rest is active.
+    KioskHelper.applyState(this)
+    try {
+      val prefs = getSharedPreferences("ScreenTimeTracker", MODE_PRIVATE)
+      if (prefs.getBoolean(ScreenTimeService.KEY_ENFORCED_BREAK_ARMED, false)) {
+        val intent = android.content.Intent(this, ScreenTimeService::class.java).apply {
+          action = ScreenTimeService.ACTION_CHECK_NOW
+        }
+        startService(intent)
+      }
+    } catch (_: Exception) {
+    }
+  }
+
+  override fun onPause() {
+    AppVisibility.isForeground = false
+    super.onPause()
+  }
+
+  override fun onDestroy() {
+    AppVisibility.detach(this)
+    super.onDestroy()
+  }
+
+  override fun onNewIntent(intent: android.content.Intent) {
+    super.onNewIntent(intent)
+    setIntent(intent)
   }
 
   /**

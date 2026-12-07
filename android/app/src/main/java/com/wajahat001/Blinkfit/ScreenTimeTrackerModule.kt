@@ -102,6 +102,7 @@ class ScreenTimeTrackerModule(reactContext: ReactApplicationContext) :
                 putBoolean("isScreenOn", isScreenActuallyOn)
                 putBoolean("isServiceActive", true) // Mark tracking as active
                 putString("lastSavedDate", today) // Set date on tracking start
+                putLong(ScreenTimeService.KEY_CONTINUOUS_LAST_TICK, now)
                 apply()
             }
             Log.d("ScreenTimeTracker", "First time tracking start - screen is ${if (isScreenActuallyOn) "ON" else "OFF"}, lastScreenOnTime: ${if (isScreenActuallyOn) now else 0}, initialized state")
@@ -124,10 +125,32 @@ class ScreenTimeTrackerModule(reactContext: ReactApplicationContext) :
     fun stopTracking(promise: Promise) {
         try {
             val context = reactApplicationContext
+            val now = System.currentTimeMillis()
             
-            // Mark tracking as inactive
+            // Mark tracking as inactive and disarm the enforced rest so a
+            // signed-out device can never be locked by leftover usage.
             val prefs = context.getSharedPreferences("ScreenTimeTracker", Context.MODE_PRIVATE)
-            prefs.edit().putBoolean("isServiceActive", false).apply()
+            prefs.edit().apply {
+                putBoolean("isServiceActive", false)
+                putBoolean(ScreenTimeService.KEY_ENFORCED_BREAK_ARMED, false)
+                putLong(ScreenTimeService.KEY_CONTINUOUS_ACCUMULATED, 0)
+                putLong(ScreenTimeService.KEY_CONTINUOUS_SESSION_START, 0)
+                putInt(ScreenTimeService.KEY_DISTANCE_REMINDER_BUCKET, 0)
+                putInt(ScreenTimeService.KEY_BREAK_REMINDER_BUCKET, 0)
+                remove(ScreenTimeService.KEY_REST_LOCK_UNTIL)
+                putBoolean(ScreenTimeService.KEY_PARENTAL_LOCKED, false)
+                remove(ScreenTimeService.KEY_PARENTAL_LOCK_REASON)
+                remove(ScreenTimeService.KEY_PARENTAL_LOCK_SOURCE)
+                putBoolean(ScreenTimeService.KEY_PARENTAL_LIMIT_ENABLED, false)
+                remove(ScreenTimeService.KEY_PARENTAL_UNLOCK_DATE)
+                putBoolean(ScreenTimeService.KEY_NETWORK_PAUSED, false)
+                remove(ScreenTimeService.KEY_SYNC_UID)
+                remove(ScreenTimeService.KEY_SYNC_API_KEY)
+                remove(ScreenTimeService.KEY_SYNC_REFRESH_TOKEN)
+                remove(ScreenTimeService.KEY_SYNC_ID_TOKEN)
+                remove(ScreenTimeService.KEY_SYNC_ID_TOKEN_SAVED_AT)
+                apply()
+            }
             
             // Unregister receiver
             if (isReceiverRegistered) {
@@ -139,6 +162,23 @@ class ScreenTimeTrackerModule(reactContext: ReactApplicationContext) :
                 }
             }
 
+            // Ask the running service to remove any visible rest overlay before
+            // it is stopped; stopService alone does not remove WindowManager views.
+            try {
+                // Logging out must clear a guardian lock as well as a rest.
+                startServiceAction(
+                    context,
+                    ScreenTimeService.ACTION_CLEAR_PARENTAL_LOCK,
+                    allowToday = false
+                )
+                val endRestIntent = Intent(context, ScreenTimeService::class.java).apply {
+                    action = ScreenTimeService.ACTION_END_REST
+                }
+                context.startService(endRestIntent)
+            } catch (e: Exception) {
+                Log.e("ScreenTimeTracker", "Failed to end active rest", e)
+            }
+
             // Stop service
             val serviceIntent = Intent(context, ScreenTimeService::class.java)
             context.stopService(serviceIntent)
@@ -146,6 +186,332 @@ class ScreenTimeTrackerModule(reactContext: ReactApplicationContext) :
             promise.resolve(true)
         } catch (e: Exception) {
             promise.reject("STOP_ERROR", "Failed to stop tracking: ${e.message}")
+        }
+    }
+
+    /**
+     * Arm/disarm the native 2-hour continuous-use lock. Called by the RN
+     * EnforcedBreakService only after a user signs in, so the boot-started
+     * service can never show a rest screen over the login page.
+     */
+    @ReactMethod
+    fun setEnforcedBreakArmed(enabled: Boolean, promise: Promise) {
+        try {
+            val context = reactApplicationContext
+            val prefs = context.getSharedPreferences("ScreenTimeTracker", Context.MODE_PRIVATE)
+            val now = System.currentTimeMillis()
+            val wasArmed = prefs.getBoolean(ScreenTimeService.KEY_ENFORCED_BREAK_ARMED, false)
+
+            prefs.edit().apply {
+                putBoolean(ScreenTimeService.KEY_ENFORCED_BREAK_ARMED, enabled)
+                // Begin a fresh window only when transitioning from signed-out
+                // to signed-in. Re-arming for the same user (for example on a
+                // token refresh) must not wipe an in-progress 2-hour clock.
+                if (enabled != wasArmed) {
+                    putLong(ScreenTimeService.KEY_CONTINUOUS_ACCUMULATED, 0)
+                    putLong(ScreenTimeService.KEY_CONTINUOUS_SESSION_START, 0)
+                    putInt(ScreenTimeService.KEY_DISTANCE_REMINDER_BUCKET, 0)
+                    putInt(ScreenTimeService.KEY_BREAK_REMINDER_BUCKET, 0)
+                }
+                if (!enabled) {
+                    remove(ScreenTimeService.KEY_REST_LOCK_UNTIL)
+                    remove(ScreenTimeService.KEY_SYNC_UID)
+                    remove(ScreenTimeService.KEY_SYNC_API_KEY)
+                    remove(ScreenTimeService.KEY_SYNC_REFRESH_TOKEN)
+                    remove(ScreenTimeService.KEY_SYNC_ID_TOKEN)
+                    remove(ScreenTimeService.KEY_SYNC_ID_TOKEN_SAVED_AT)
+                }
+                apply()
+            }
+
+            if (enabled) {
+                // Ensure the foreground ScreenTimeService is running as soon as a
+                // user signs in, even before optional Usage Access is granted.
+                val serviceIntent = Intent(context, ScreenTimeService::class.java).apply {
+                    action = ScreenTimeService.ACTION_CHECK_NOW
+                }
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    context.startForegroundService(serviceIntent)
+                } else {
+                    context.startService(serviceIntent)
+                }
+            } else if (prefs.getBoolean("isServiceActive", false)) {
+                val endRestIntent = Intent(context, ScreenTimeService::class.java).apply {
+                    action = ScreenTimeService.ACTION_END_REST
+                }
+                context.startService(endRestIntent)
+            }
+
+            promise.resolve(true)
+        } catch (e: Exception) {
+            promise.reject("ARM_ERROR", "Failed to update enforced break state: ${e.message}")
+        }
+    }
+
+    /** Continuous screen-on seconds used by the native 2-hour lock. */
+    @ReactMethod
+    fun getContinuousUseSeconds(promise: Promise) {
+        try {
+            val prefs = reactApplicationContext.getSharedPreferences("ScreenTimeTracker", Context.MODE_PRIVATE)
+            promise.resolve(
+                ContinuousUseClock.elapsedSeconds(prefs, System.currentTimeMillis()).toInt()
+            )
+        } catch (e: Exception) {
+            promise.resolve(0)
+        }
+    }
+
+    /**
+     * Switch the native enforced-break clock between the real 2 hour / 5 minute
+     * timings and the 2 minute / 30 second presentation demo. The clock is reset
+     * on every change so a demo can be shown immediately without inheriting the
+     * previous session's accumulated time.
+     */
+    @ReactMethod
+    fun setEnforcedBreakDemoMode(enabled: Boolean, promise: Promise) {
+        try {
+            val context = reactApplicationContext
+            val prefs = context.getSharedPreferences("ScreenTimeTracker", Context.MODE_PRIVATE)
+            val now = System.currentTimeMillis()
+            val wasDemo = prefs.getBoolean(ScreenTimeService.KEY_DEMO_MODE, false)
+
+            prefs.edit().apply {
+                putBoolean(ScreenTimeService.KEY_DEMO_MODE, enabled)
+                if (enabled != wasDemo) {
+                    putLong(ScreenTimeService.KEY_CONTINUOUS_ACCUMULATED, 0)
+                    putLong(ScreenTimeService.KEY_CONTINUOUS_SESSION_START, 0)
+                    putInt(ScreenTimeService.KEY_DISTANCE_REMINDER_BUCKET, 0)
+                    putInt(ScreenTimeService.KEY_BREAK_REMINDER_BUCKET, 0)
+                }
+                apply()
+            }
+
+            if (prefs.getBoolean("isServiceActive", false) ||
+                prefs.getBoolean(ScreenTimeService.KEY_ENFORCED_BREAK_ARMED, false)
+            ) {
+                val intent = Intent(context, ScreenTimeService::class.java).apply {
+                    action = ScreenTimeService.ACTION_UPDATE_INTERVAL
+                }
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    context.startForegroundService(intent)
+                } else {
+                    context.startService(intent)
+                }
+            }
+            promise.resolve(true)
+        } catch (e: Exception) {
+            promise.reject("DEMO_MODE_ERROR", "Failed to set demo mode: ${e.message}")
+        }
+    }
+
+    @ReactMethod
+    fun getEnforcedBreakDemoMode(promise: Promise) {
+        try {
+            val prefs = reactApplicationContext.getSharedPreferences("ScreenTimeTracker", Context.MODE_PRIVATE)
+            promise.resolve(prefs.getBoolean(ScreenTimeService.KEY_DEMO_MODE, false))
+        } catch (e: Exception) {
+            promise.resolve(false)
+        }
+    }
+
+    /**
+     * Mirror the guardian's daily limit into native preferences. The native
+     * service checks it every minute and shows a lock that only the guardian
+     * can clear.
+     */
+    @ReactMethod
+    fun setParentalLimit(enabled: Boolean, hours: Double, promise: Promise) {
+        try {
+            val context = reactApplicationContext
+            val prefs = context.getSharedPreferences("ScreenTimeTracker", Context.MODE_PRIVATE)
+            val prevEnabled = prefs.getBoolean(ScreenTimeService.KEY_PARENTAL_LIMIT_ENABLED, false)
+            val prevHours = prefs.getFloat(ScreenTimeService.KEY_PARENTAL_LIMIT_HOURS, 8f)
+            val changed = prevEnabled != enabled || kotlin.math.abs(prevHours - hours.toFloat()) > 0.01f
+
+            val editor = prefs.edit()
+                .putBoolean(ScreenTimeService.KEY_PARENTAL_LIMIT_ENABLED, enabled)
+                .putFloat(ScreenTimeService.KEY_PARENTAL_LIMIT_HOURS, hours.toFloat())
+            if (changed) {
+                editor.remove(ScreenTimeService.KEY_PARENTAL_UNLOCK_DATE)
+            }
+            editor.apply()
+
+            val lockSource = prefs.getString(ScreenTimeService.KEY_PARENTAL_LOCK_SOURCE, "")
+            val clearLimitLock = lockSource == "limit" && (!enabled || changed)
+            if (clearLimitLock) {
+                // Disabling or changing the limit lifts a limit-driven lock so
+                // the new value is evaluated cleanly. A manual guardian lock
+                // (lockSource == "guardian") is never cleared by a limit change.
+                startServiceAction(context, ScreenTimeService.ACTION_CLEAR_PARENTAL_LOCK, allowToday = false)
+            } else {
+                startServiceAction(context, ScreenTimeService.ACTION_REFRESH_PARENTAL, allowToday = false)
+            }
+            promise.resolve(true)
+        } catch (e: Exception) {
+            promise.reject("PARENTAL_LIMIT_ERROR", "Failed to set parental limit: ${e.message}")
+        }
+    }
+
+    /**
+     * Apply or clear a guardian lock. `allowToday` records a one-day override so
+     * an exceeded daily limit does not immediately re-lock after a manual unlock.
+     */
+    @ReactMethod
+    fun setParentalLock(locked: Boolean, allowToday: Boolean, promise: Promise) {
+        try {
+            val context = reactApplicationContext
+            val prefs = context.getSharedPreferences("ScreenTimeTracker", Context.MODE_PRIVATE)
+
+            if (locked) {
+                prefs.edit()
+                    .putBoolean(ScreenTimeService.KEY_PARENTAL_LOCKED, true)
+                    .putString(
+                        ScreenTimeService.KEY_PARENTAL_LOCK_REASON,
+                        "A parent or guardian has locked this device."
+                    )
+                    .putString(ScreenTimeService.KEY_PARENTAL_LOCK_SOURCE, "guardian")
+                    .apply()
+                startServiceAction(context, ScreenTimeService.ACTION_REFRESH_PARENTAL, allowToday = false)
+            } else {
+                startServiceAction(context, ScreenTimeService.ACTION_CLEAR_PARENTAL_LOCK, allowToday)
+            }
+            promise.resolve(true)
+        } catch (e: Exception) {
+            promise.reject("PARENTAL_LOCK_ERROR", "Failed to set parental lock: ${e.message}")
+        }
+    }
+
+    /** Current guardian-limit/lock state for the React Native layer. */
+    @ReactMethod
+    fun getParentalStatus(promise: Promise) {
+        try {
+            val prefs = reactApplicationContext.getSharedPreferences("ScreenTimeTracker", Context.MODE_PRIVATE)
+            val status = Arguments.createMap().apply {
+                putBoolean(
+                    "limitEnabled",
+                    prefs.getBoolean(ScreenTimeService.KEY_PARENTAL_LIMIT_ENABLED, false)
+                )
+                putDouble(
+                    "limitHours",
+                    prefs.getFloat(ScreenTimeService.KEY_PARENTAL_LIMIT_HOURS, 8f).toDouble()
+                )
+                putBoolean(
+                    "locked",
+                    prefs.getBoolean(ScreenTimeService.KEY_PARENTAL_LOCKED, false)
+                )
+                putString(
+                    "lockSource",
+                    prefs.getString(ScreenTimeService.KEY_PARENTAL_LOCK_SOURCE, "")
+                )
+            }
+            promise.resolve(status)
+        } catch (e: Exception) {
+            promise.reject("PARENTAL_STATUS_ERROR", e.message, e)
+        }
+    }
+
+    @ReactMethod
+    fun triggerEnforcedRest(durationSeconds: Int, promise: Promise) {
+        try {
+            val context = reactApplicationContext
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && !Settings.canDrawOverlays(context)) {
+                promise.resolve(false)
+                return
+            }
+            val intent = Intent(context, ScreenTimeService::class.java).apply {
+                action = ScreenTimeService.ACTION_TRIGGER_REST
+                putExtra(ScreenTimeService.EXTRA_DURATION_SECONDS, durationSeconds)
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                context.startForegroundService(intent)
+            } else {
+                context.startService(intent)
+            }
+            promise.resolve(true)
+        } catch (e: Exception) {
+            Log.w("ScreenTimeTracker", "Failed to trigger native enforced rest", e)
+            promise.resolve(false)
+        }
+    }
+
+    @ReactMethod
+    fun setNetworkPaused(paused: Boolean, promise: Promise) {
+        try {
+            val context = reactApplicationContext
+            val intent = Intent(context, ScreenTimeService::class.java).apply {
+                action = ScreenTimeService.ACTION_SET_NETWORK_PAUSED
+                putExtra(ScreenTimeService.EXTRA_NETWORK_PAUSED, paused)
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                context.startForegroundService(intent)
+            } else {
+                context.startService(intent)
+            }
+            promise.resolve(true)
+        } catch (e: Exception) {
+            promise.resolve(false)
+        }
+    }
+
+    @ReactMethod
+    fun setSyncCredentials(
+        uid: String?,
+        apiKey: String?,
+        refreshToken: String?,
+        idToken: String?,
+        promise: Promise,
+    ) {
+        try {
+            val context = reactApplicationContext
+            val prefs = context.getSharedPreferences("ScreenTimeTracker", Context.MODE_PRIVATE)
+            val editor = prefs.edit()
+            if (uid.isNullOrBlank()) {
+                editor
+                    .remove(ScreenTimeService.KEY_SYNC_UID)
+                    .remove(ScreenTimeService.KEY_SYNC_API_KEY)
+                    .remove(ScreenTimeService.KEY_SYNC_REFRESH_TOKEN)
+                    .remove(ScreenTimeService.KEY_SYNC_ID_TOKEN)
+                    .remove(ScreenTimeService.KEY_SYNC_ID_TOKEN_SAVED_AT)
+            } else {
+                editor.putString(ScreenTimeService.KEY_SYNC_UID, uid)
+                if (!apiKey.isNullOrBlank()) {
+                    editor.putString(ScreenTimeService.KEY_SYNC_API_KEY, apiKey)
+                }
+                if (!refreshToken.isNullOrBlank()) {
+                    editor.putString(ScreenTimeService.KEY_SYNC_REFRESH_TOKEN, refreshToken)
+                }
+                if (!idToken.isNullOrBlank()) {
+                    editor
+                        .putString(ScreenTimeService.KEY_SYNC_ID_TOKEN, idToken)
+                        .putLong(ScreenTimeService.KEY_SYNC_ID_TOKEN_SAVED_AT, System.currentTimeMillis())
+                }
+            }
+            editor.apply()
+
+            if (!uid.isNullOrBlank() &&
+                prefs.getBoolean(ScreenTimeService.KEY_ENFORCED_BREAK_ARMED, false)
+            ) {
+                startServiceAction(context, ScreenTimeService.ACTION_REFRESH_PARENTAL, allowToday = false)
+            }
+            promise.resolve(true)
+        } catch (e: Exception) {
+            promise.resolve(false)
+        }
+    }
+
+    private fun startServiceAction(context: Context, action: String, allowToday: Boolean) {
+        try {
+            val intent = Intent(context, ScreenTimeService::class.java).apply {
+                this.action = action
+                putExtra(ScreenTimeService.EXTRA_ALLOW_TODAY, allowToday)
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                context.startForegroundService(intent)
+            } else {
+                context.startService(intent)
+            }
+        } catch (e: Exception) {
+            Log.e("ScreenTimeTracker", "Failed to send $action to ScreenTimeService", e)
         }
     }
 

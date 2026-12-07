@@ -167,21 +167,7 @@ class ServiceInitializer {
             console.log(`[ServiceInitializer] Current status - isTracking: ${status.isTracking}, hasPermission: ${status.hasUsageAccess}, totalSeconds: ${status.totalSeconds}`);
             
             if (!status.hasUsageAccess) {
-              console.log('[ServiceInitializer] ⚠️ Usage Access permission NOT granted - Main dashboard will request it');
-              
-              // CRITICAL: If tracking is running WITHOUT permission, stop it to prevent crashes
-              if (status.isTracking) {
-                console.log('[ServiceInitializer] 🛑 STOPPING invalid tracking (running without permission)');
-                try {
-                  await Promise.race([
-                    NativeScreenTrackingService.stopTracking(),
-                    new Promise((_, reject) => setTimeout(() => reject(new Error('Timeout')), 2000))
-                  ]);
-                  console.log('[ServiceInitializer] ✅ Invalid tracking stopped');
-                } catch (stopError) {
-                  console.warn('[ServiceInitializer] ⚠️ Failed to stop invalid tracking (non-critical):', stopError);
-                }
-              }
+              console.log('[ServiceInitializer] ⚠️ Usage Access permission NOT granted - Main dashboard will request it (enforced break service remains armed)');
             } else {
               console.log('[ServiceInitializer] ✅ Usage Access permission already granted');
               

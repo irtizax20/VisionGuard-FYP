@@ -38,6 +38,7 @@ class BlinkDetectionModule(private val reactContext: ReactApplicationContext) :
     private var cameraExecutor: ExecutorService? = null
     private var detectionJob: Job? = null
     private var camera: Camera? = null
+    private var activeAnalysisUseCase: ImageAnalysis? = null
     private var isDetecting = false
     
     // Eye image capture settings
@@ -208,13 +209,13 @@ class BlinkDetectionModule(private val reactContext: ReactApplicationContext) :
 
     private suspend fun startCameraForManualCapture() = withContext(Dispatchers.Main) {
         try {
+            pauseOverlayServiceCamera()
             val cameraProvider = ProcessCameraProvider.getInstance(reactContext).await()
             val activity = currentActivity as? LifecycleOwner 
                 ?: throw IllegalStateException("Activity is not a LifecycleOwner")
             
             cameraProvider.unbindAll()
             
-            val preview = Preview.Builder().build()
             val imageAnalysis = ImageAnalysis.Builder()
                 .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
                 .build()
@@ -224,11 +225,13 @@ class BlinkDetectionModule(private val reactContext: ReactApplicationContext) :
             }
             
             val cameraSelector = CameraSelector.DEFAULT_FRONT_CAMERA
-            camera = cameraProvider.bindToLifecycle(activity, cameraSelector, preview, imageAnalysis)
+            activeAnalysisUseCase = imageAnalysis
+            camera = cameraProvider.bindToLifecycle(activity, cameraSelector, imageAnalysis)
             
             Log.d(TAG, "✅ Camera started for manual capture")
         } catch (e: Exception) {
             Log.e(TAG, "❌ Failed to start camera for manual capture", e)
+            resumeOverlayServiceCamera()
             throw e
         }
     }
@@ -288,6 +291,9 @@ class BlinkDetectionModule(private val reactContext: ReactApplicationContext) :
 
     private suspend fun startCamera() = withContext(Dispatchers.Main) {
         try {
+            // Pause the background overlay service camera so its 7-second
+            // watchdog does not steal CameraX away mid-session.
+            pauseOverlayServiceCamera()
             Log.d(TAG, "Requesting CameraProvider...")
             val cameraProvider = ProcessCameraProvider.getInstance(reactContext).await()
             Log.d(TAG, "✅ CameraProvider obtained")
@@ -304,7 +310,6 @@ class BlinkDetectionModule(private val reactContext: ReactApplicationContext) :
             
             Log.d(TAG, "Activity verified: ${activity.javaClass.simpleName}")
             
-            val preview = Preview.Builder().build()
             val imageAnalysis = ImageAnalysis.Builder()
                 .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
                 .build()
@@ -323,10 +328,10 @@ class BlinkDetectionModule(private val reactContext: ReactApplicationContext) :
             cameraProvider.unbindAll()
             
             Log.d(TAG, "Binding camera to lifecycle...")
+            activeAnalysisUseCase = imageAnalysis
             camera = cameraProvider.bindToLifecycle(
                 activity,
                 cameraSelector,
-                preview,
                 imageAnalysis
             )
 
@@ -365,6 +370,7 @@ class BlinkDetectionModule(private val reactContext: ReactApplicationContext) :
         } catch (e: Exception) {
             Log.e(TAG, "❌ Camera start failed", e)
             isDetecting = false
+            resumeOverlayServiceCamera()
             throw e
         }
     }
@@ -396,7 +402,9 @@ class BlinkDetectionModule(private val reactContext: ReactApplicationContext) :
             
             faceDetector.process(image)
                 .addOnSuccessListener { faces ->
-                    if (faces.isNotEmpty()) {
+                    if (faces.isEmpty()) {
+                        detectionHelper.resetTransientBlinkState()
+                    } else {
                         val face = faces[0]
                         
                         // Capture eye images on first face detection (before blink analysis)
@@ -461,7 +469,7 @@ class BlinkDetectionModule(private val reactContext: ReactApplicationContext) :
                                     lastDistanceTimeRef.set(currentTime)
                                     Log.d(TAG, "📏 Distance: ${distance.toInt()} cm")
                                     
-                                    if (distance < 40f) {
+                                    if (distance < 35f) {
                                         // Emit distance warning event to JS
                                         val warningData = Arguments.createMap().apply {
                                             putDouble("distance", distance.toDouble())
@@ -469,7 +477,7 @@ class BlinkDetectionModule(private val reactContext: ReactApplicationContext) :
                                         reactContext
                                             .getJSModule(DeviceEventManagerModule.RCTDeviceEventEmitter::class.java)
                                             .emit("onDistanceWarning", warningData)
-                                        Log.d(TAG, "⚠️ Distance Warning Emitted: ${distance.toInt()} cm (Threshold: 40cm)")
+                                        Log.d(TAG, "⚠️ Distance Warning Emitted: ${distance.toInt()} cm (Threshold: 35cm)")
                                     }
                                 }
                             } catch (e: Exception) {
@@ -639,12 +647,48 @@ class BlinkDetectionModule(private val reactContext: ReactApplicationContext) :
         }
     }
 
+    private fun pauseOverlayServiceCamera() {
+        try {
+            VisionGuardOverlayService.pauseCameraForExternalUse()
+        } catch (e: Exception) {
+            Log.w(TAG, "Failed to pause overlay camera", e)
+        }
+    }
+
+    private fun resumeOverlayServiceCamera() {
+        try {
+            VisionGuardOverlayService.resumeCameraAfterExternalUse()
+        } catch (e: Exception) {
+            Log.w(TAG, "Failed to resume overlay camera", e)
+        }
+    }
+
     private fun stopCamera() {
         try {
+            val analysisToUnbind = activeAnalysisUseCase
+            activeAnalysisUseCase = null
             camera = null
             detectionJob?.cancel()
             cameraExecutor?.shutdown()
             cameraExecutor = null
+
+            val resumeBlock = {
+                try {
+                    val provider = ProcessCameraProvider.getInstance(reactContext).get()
+                    if (analysisToUnbind != null) {
+                        provider.unbind(analysisToUnbind)
+                    } else {
+                        provider.unbindAll()
+                    }
+                } catch (_: Exception) {
+                }
+                resumeOverlayServiceCamera()
+            }
+            if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) {
+                resumeBlock()
+            } else {
+                android.os.Handler(android.os.Looper.getMainLooper()).post(resumeBlock)
+            }
             Log.d(TAG, "Camera stopped successfully")
         } catch (e: Exception) {
             Log.e(TAG, "Error stopping camera", e)

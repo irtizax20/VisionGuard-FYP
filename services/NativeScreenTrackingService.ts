@@ -11,6 +11,21 @@ const { ScreenTimeTracker, UsageStatsModule } = NativeModules as {
     isServiceRunning: () => Promise<boolean>;
     isIgnoringBatteryOptimizations?: () => Promise<boolean>;
     requestIgnoreBatteryOptimizations?: () => Promise<boolean>;
+    setEnforcedBreakArmed?: (enabled: boolean) => Promise<boolean>;
+    getContinuousUseSeconds?: () => Promise<number>;
+    setEnforcedBreakDemoMode?: (enabled: boolean) => Promise<boolean>;
+    getEnforcedBreakDemoMode?: () => Promise<boolean>;
+    setParentalLimit?: (enabled: boolean, hours: number) => Promise<boolean>;
+    setParentalLock?: (locked: boolean, allowToday: boolean) => Promise<boolean>;
+    getParentalStatus?: () => Promise<ParentalStatus>;
+    triggerEnforcedRest?: (durationSeconds: number) => Promise<boolean>;
+    setNetworkPaused?: (paused: boolean) => Promise<boolean>;
+    setSyncCredentials?: (
+      uid: string | null,
+      apiKey: string | null,
+      refreshToken: string | null,
+      idToken: string | null,
+    ) => Promise<boolean>;
   };
   UsageStatsModule?: {
     hasUsagePermission: () => Promise<boolean>;
@@ -66,6 +81,13 @@ export interface ScreenTrackingStatus {
   totalSeconds: number;
   hasUsageAccess: boolean;
   isIgnoringBatteryOpt: boolean;
+}
+
+export interface ParentalStatus {
+  limitEnabled: boolean;
+  limitHours: number;
+  locked: boolean;
+  lockSource: '' | 'guardian' | 'limit';
 }
 
 export interface UploadTickPayload {
@@ -155,6 +177,121 @@ export const NativeScreenTrackingService = {
       return !!cleared;
     } catch (e) {
       console.error('Failed to clear screen time', e);
+      return false;
+    }
+  },
+
+  /**
+   * Arm the native 2-hour continuous-use lock after sign-in, and disarm it on
+   * sign-out. This prevents the boot-started service from locking the login
+   * screen or carrying a previous user's usage into a new session.
+   */
+  async setEnforcedBreakArmed(enabled: boolean): Promise<boolean> {
+    if (!ScreenTimeTracker?.setEnforcedBreakArmed) return false;
+    try {
+      const result = await ScreenTimeTracker.setEnforcedBreakArmed(enabled);
+      return !!result;
+    } catch (e) {
+      console.error('Failed to set enforced break state', e);
+      return false;
+    }
+  },
+
+  async getContinuousUseSeconds(): Promise<number> {
+    if (!ScreenTimeTracker?.getContinuousUseSeconds) return 0;
+    try {
+      const seconds = await ScreenTimeTracker.getContinuousUseSeconds();
+      return typeof seconds === 'number' ? seconds : 0;
+    } catch {
+      return 0;
+    }
+  },
+
+  /** Keep the native 2h/5min lock in sync with the demo toggle. */
+  async setEnforcedBreakDemoMode(enabled: boolean): Promise<boolean> {
+    if (!ScreenTimeTracker?.setEnforcedBreakDemoMode) return false;
+    try {
+      return Boolean(await ScreenTimeTracker.setEnforcedBreakDemoMode(enabled));
+    } catch (e) {
+      console.error('Failed to set native demo mode', e);
+      return false;
+    }
+  },
+
+  async getEnforcedBreakDemoMode(): Promise<boolean> {
+    if (!ScreenTimeTracker?.getEnforcedBreakDemoMode) return false;
+    try {
+      return Boolean(await ScreenTimeTracker.getEnforcedBreakDemoMode());
+    } catch {
+      return false;
+    }
+  },
+
+  /** Mirror the guardian's daily limit into the native service. */
+  async setParentalLimit(enabled: boolean, hours: number): Promise<boolean> {
+    if (!ScreenTimeTracker?.setParentalLimit) return false;
+    try {
+      return Boolean(await ScreenTimeTracker.setParentalLimit(enabled, hours));
+    } catch (e) {
+      console.error('Failed to set parental limit', e);
+      return false;
+    }
+  },
+
+  /** Apply or clear the guardian's device lock. */
+  async setParentalLock(locked: boolean, allowToday = true): Promise<boolean> {
+    if (!ScreenTimeTracker?.setParentalLock) return false;
+    try {
+      return Boolean(await ScreenTimeTracker.setParentalLock(locked, allowToday));
+    } catch (e) {
+      console.error('Failed to set parental lock', e);
+      return false;
+    }
+  },
+
+  async getParentalStatus(): Promise<ParentalStatus> {
+    if (!ScreenTimeTracker?.getParentalStatus) {
+      return { limitEnabled: false, limitHours: 8, locked: false, lockSource: '' };
+    }
+    try {
+      return await ScreenTimeTracker.getParentalStatus();
+    } catch {
+      return { limitEnabled: false, limitHours: 8, locked: false, lockSource: '' };
+    }
+  },
+
+  /**
+   * Show the unswipeable native overlay (ScreenLockView) for enforced rests
+   * so foreground and background breaks share the exact same non-dismissible UI.
+   */
+  async triggerEnforcedRest(durationSeconds: number): Promise<boolean> {
+    if (!ScreenTimeTracker?.triggerEnforcedRest) return false;
+    try {
+      return Boolean(await ScreenTimeTracker.triggerEnforcedRest(durationSeconds));
+    } catch {
+      return false;
+    }
+  },
+
+  async setNetworkPaused(paused: boolean): Promise<boolean> {
+    if (!ScreenTimeTracker?.setNetworkPaused) return false;
+    try {
+      return Boolean(await ScreenTimeTracker.setNetworkPaused(paused));
+    } catch {
+      return false;
+    }
+  },
+
+  async setSyncCredentials(
+    uid: string | null,
+    apiKey: string | null,
+    refreshToken: string | null,
+    idToken: string | null = null,
+  ): Promise<boolean> {
+    if (!ScreenTimeTracker?.setSyncCredentials) return false;
+    try {
+      return Boolean(await ScreenTimeTracker.setSyncCredentials(uid, apiKey, refreshToken, idToken));
+    } catch {
       return false;
     }
   },
