@@ -324,7 +324,7 @@ const EnhancedSyncStatus: React.FC = () => {
       {/* Main Status Card */}
       <View style={styles.card}>
         <View style={styles.cardHeader}>
-          <Text style={styles.cardTitle}>Sync Status</Text>
+          <Text style={styles.cardTitle}>Sync status</Text>
           <View style={styles.statusIndicator}>
             <View
               style={[
@@ -359,22 +359,22 @@ const EnhancedSyncStatus: React.FC = () => {
         </View>
 
         <View style={styles.detailRow}>
-          <Text style={styles.detailLabel}>Network Status</Text>
+          <Text style={styles.detailLabel}>Network status</Text>
           <Text style={styles.detailValue}>
-            {syncStatus?.isOnline ? '🟢 Online' : '🔴 Offline'}
+            {syncStatus?.isOnline ? 'Online' : 'Offline'}
           </Text>
         </View>
 
         <View style={styles.detailRow}>
-          <Text style={styles.detailLabel}>Sync In Progress</Text>
+          <Text style={styles.detailLabel}>Sync in progress</Text>
           <Text style={styles.detailValue}>
-            {syncStatus?.syncInProgress ? '🔄 Yes' : '✅ No'}
+            {syncStatus?.syncInProgress ? 'Yes' : 'No'}
           </Text>
         </View>
 
         {syncStats && (
           <View style={styles.detailRow}>
-            <Text style={styles.detailLabel}>Total Data Size</Text>
+            <Text style={styles.detailLabel}>Total data size</Text>
             <Text style={styles.detailValue}>
               {formatSize(syncStats.totalSize)}
             </Text>
@@ -398,7 +398,7 @@ const EnhancedSyncStatus: React.FC = () => {
               style={styles.conflictButton}
               onPress={() => setShowConflictModal(true)}
             >
-              <Text style={styles.conflictButtonText}>RESOLVE</Text>
+              <Text style={styles.conflictButtonText}>Resolve</Text>
             </TouchableOpacity>
           </View>
         </View>
@@ -407,10 +407,10 @@ const EnhancedSyncStatus: React.FC = () => {
       {/* Priority Breakdown */}
       {syncStats && syncStats.total > 0 && (
         <View style={styles.card}>
-          <Text style={styles.sectionTitle}>Queue Breakdown</Text>
+          <Text style={styles.sectionTitle}>Queue breakdown</Text>
           
           <View style={styles.priorityRow}>
-            <Text style={styles.detailLabel}>By Priority</Text>
+            <Text style={styles.detailLabel}>By priority</Text>
           </View>
           
           <View style={styles.priorityRow}>
@@ -434,19 +434,19 @@ const EnhancedSyncStatus: React.FC = () => {
           </View>
 
           <View style={styles.detailRow}>
-            <Text style={styles.detailLabel}>Average Item Size</Text>
+            <Text style={styles.detailLabel}>Average item size</Text>
             <Text style={styles.detailValue}>
               {formatSize(syncStats.averageSize)}
             </Text>
           </View>
 
           <View style={styles.detailRow}>
-            <Text style={styles.detailLabel}>Pending Items</Text>
+            <Text style={styles.detailLabel}>Pending items</Text>
             <Text style={styles.detailValue}>{syncStats.byStatus.pending}</Text>
           </View>
 
           <View style={styles.detailRow}>
-            <Text style={styles.detailLabel}>Retrying Items</Text>
+            <Text style={styles.detailLabel}>Retrying items</Text>
             <Text style={styles.detailValue}>{syncStats.byStatus.retrying}</Text>
           </View>
         </View>

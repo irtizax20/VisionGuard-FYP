@@ -1,5 +1,5 @@
-import { Colors } from '@/constants/Colors';
-import { useColorScheme } from '@/hooks/useColorScheme';
+import { AmbientBackdrop } from '@/components/glass';
+import { useTheme } from '@/hooks/useTheme';
 import { Ionicons } from '@expo/vector-icons';
 import * as Brightness from 'expo-brightness';
 import { CameraView, useCameraPermissions } from 'expo-camera';
@@ -21,8 +21,7 @@ import {
 const { BlinkDetectionModule } = NativeModules;
 
 export default function ManualEyeCaptureScreen() {
-  const { colorScheme } = useColorScheme();
-  const theme = colorScheme === 'dark' ? Colors.darkHighContrast : Colors.lightHighContrast;
+  const { colors: theme } = useTheme();
   
   const [permission, requestPermission] = useCameraPermissions();
   const [cameraActive, setCameraActive] = useState(true); // Android 13+ camera remount
@@ -210,8 +209,8 @@ export default function ManualEyeCaptureScreen() {
         setIsCapturing(false);
 
         Alert.alert(
-          '✅ Success!',
-          'Eye images captured:\n• Full face photo\n• Left eye\n• Right eye\n\nAll saved to "Vision Guard Eye Images" album.',
+          'Capture complete',
+          'Eye images captured:\n• Full face photo\n• Left eye\n• Right eye\n\nAll saved to the "Vision Guard Eye Images" album.',
           [
             { text: 'Take Another', onPress: () => retakePhoto() },
             { 
@@ -241,8 +240,8 @@ export default function ManualEyeCaptureScreen() {
         setIsCapturing(false);
 
         Alert.alert(
-          '⚠️ Partial Success',
-          'Photo saved, but could not detect eyes for separate extraction.\n\nFull face photo saved to gallery.',
+          'Partial success',
+          'Photo saved, but the eyes could not be detected for separate extraction.\n\nFull face photo saved to the gallery.',
           [
             { text: 'Take Another', onPress: () => retakePhoto() },
             { 
@@ -302,9 +301,10 @@ export default function ManualEyeCaptureScreen() {
   if (!permission.granted) {
     return (
       <View style={[styles.container, { backgroundColor: theme.background }]}>
+        <AmbientBackdrop />
         <View style={styles.permissionContainer}>
           <Ionicons name="camera-outline" size={80} color={theme.primary} />
-          <Text style={[styles.title, { color: theme.text }]}>Camera Permission Required</Text>
+          <Text style={[styles.title, { color: theme.text }]}>Camera permission required</Text>
           <Text style={[styles.description, { color: theme.textSecondary }]}>
             We need camera access to capture eye images for analysis
           </Text>
@@ -312,13 +312,13 @@ export default function ManualEyeCaptureScreen() {
             style={[styles.button, { backgroundColor: theme.primary }]}
             onPress={requestCameraPermission}
           >
-            <Text style={[styles.buttonText, { color: theme.background }]}>Grant Permission</Text>
+            <Text style={[styles.buttonText, { color: theme.textOnPrimary }]}>Grant permission</Text>
           </TouchableOpacity>
           <TouchableOpacity
             style={[styles.backButton, { borderColor: theme.border }]}
             onPress={() => router.back()}
           >
-            <Text style={[styles.backButtonText, { color: theme.text }]}>Go Back</Text>
+            <Text style={[styles.backButtonText, { color: theme.text }]}>Go back</Text>
           </TouchableOpacity>
         </View>
       </View>
@@ -329,10 +329,11 @@ export default function ManualEyeCaptureScreen() {
   if (capturedPhoto) {
     return (
       <View style={[styles.container, { backgroundColor: theme.background }]}>
+        <AmbientBackdrop />
         <View style={styles.previewContainer}>
           <Image source={{ uri: capturedPhoto }} style={styles.previewImage} />
           <ActivityIndicator size="large" color={theme.primary} style={styles.savingIndicator} />
-          <Text style={[styles.savingText, { color: theme.text }]}>Saving to gallery...</Text>
+          <Text style={[styles.savingText, { color: theme.text }]}>Saving to gallery…</Text>
         </View>
       </View>
     );
@@ -361,7 +362,7 @@ export default function ManualEyeCaptureScreen() {
 
           <View style={styles.instructions}>
             <View style={styles.instructionCard}>
-              <Text style={styles.instructionTitle}>📸 Tips for Best Results</Text>
+              <Text style={styles.instructionTitle}>Tips for best results</Text>
               <Text style={styles.instructionText}>• Position your face in center</Text>
               <Text style={styles.instructionText}>• Keep eyes wide open</Text>
               <Text style={styles.instructionText}>• Good lighting helps</Text>
@@ -371,7 +372,7 @@ export default function ManualEyeCaptureScreen() {
 
           <View style={styles.captureButtonContainer}>
             <TouchableOpacity
-              style={[styles.captureButton, isCapturing && styles.capturingButton]}
+              style={[styles.captureButton, { backgroundColor: theme.success }, isCapturing && styles.capturingButton]}
               onPress={captureImage}
               disabled={isCapturing}
             >
@@ -382,7 +383,7 @@ export default function ManualEyeCaptureScreen() {
               )}
             </TouchableOpacity>
             <Text style={styles.captureText}>
-              {isCapturing ? 'Capturing...' : 'Tap to Capture'}
+              {isCapturing ? 'Capturing…' : 'Tap to capture'}
             </Text>
           </View>
         </View>
@@ -392,9 +393,10 @@ export default function ManualEyeCaptureScreen() {
 
   return (
     <View style={[styles.container, { backgroundColor: theme.background }]}>
+      <AmbientBackdrop />
       <View style={styles.content}>
         <Ionicons name="camera" size={100} color={theme.primary} />
-        <Text style={[styles.title, { color: theme.text }]}>Manual Eye Image Capture</Text>
+        <Text style={[styles.title, { color: theme.text }]}>Manual eye image capture</Text>
         <Text style={[styles.description, { color: theme.textSecondary }]}>
           Capture high-quality eye images for analysis
         </Text>
@@ -426,9 +428,9 @@ export default function ManualEyeCaptureScreen() {
           disabled={isCapturing}
         >
           {isCapturing ? (
-            <ActivityIndicator size="small" color={theme.background} />
+            <ActivityIndicator size="small" color={theme.textOnPrimary} />
           ) : (
-            <Text style={[styles.buttonText, { color: theme.background }]}>Start Capture</Text>
+            <Text style={[styles.buttonText, { color: theme.textOnPrimary }]}>Start capture</Text>
           )}
         </TouchableOpacity>
 
@@ -436,7 +438,7 @@ export default function ManualEyeCaptureScreen() {
           style={[styles.backButton, { borderColor: theme.border }]}
           onPress={() => router.back()}
         >
-          <Text style={[styles.backButtonText, { color: theme.text }]}>Back to Home</Text>
+          <Text style={[styles.backButtonText, { color: theme.text }]}>Back to home</Text>
         </TouchableOpacity>
       </View>
     </View>

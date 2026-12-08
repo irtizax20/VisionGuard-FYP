@@ -1,220 +1,248 @@
-import React, { useCallback, useMemo, useState, useEffect, useRef } from 'react';
-import { View, Text, StyleSheet, TouchableOpacity, ScrollView, Animated } from 'react-native';
+/**
+ * eye-exercise.tsx
+ *
+ * Care activity hub for guided eye exercises. Each routine opens its own
+ * dedicated screen (`/exercise/[id]`) with a real timer and animated guide,
+ * and completing a routine awards care points through the shared rewards
+ * engine.
+ */
+
 import { Ionicons } from '@expo/vector-icons';
-import { useRouter } from 'expo-router';
+import { useLocalSearchParams, useRouter } from 'expo-router';
+import React from 'react';
+import {
+  SafeAreaView,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TouchableOpacity,
+  View,
+} from 'react-native';
+import { getGlassTokens } from '../constants/glass';
+import { useRewards } from '../contexts/RewardsContext';
+import { EXERCISES } from '../components/ExerciseGuide';
+import { AmbientBackdrop, GlassSurface } from '../components/glass';
 import { useTheme } from '../hooks/useTheme';
 
-const exercises = [
-  { id: 1, name: 'Palming', duration: 30, description: 'Rub your hands together to generate warmth, then place them over closed eyes for 30 seconds.' },
-  { id: 2, name: 'Blinking', duration: 15, description: 'Blink rapidly for a few seconds to moisten your eyes. Repeat several times.' },
-  { id: 3, name: 'Focusing', duration: 30, description: 'Focus on a distant object for 15 seconds, then a near object for 15 seconds. Repeat.' },
-  { id: 4, name: 'Figure Eights', duration: 20, description: 'Trace an imaginary figure eight with your eyes. Keep both head and neck still.' },
-  { id: 5, name: 'Eye Rolling', duration: 20, description: 'Gently roll your eyes to improve circulation. Do this slowly in both directions.' },
-  { id: 6, name: '20-20-20 Rule', duration: 20, description: 'Every 20 minutes, look at something 20 feet away for 20 seconds.' },
-];
+export default function EyeExerciseScreen(): React.JSX.Element {
+  const router = useRouter();
+  const params = useLocalSearchParams<{ forced?: string }>();
+  const forced = params.forced === 'true';
+  const { colors, fonts, spacing, isDark, isHighContrast } = useTheme();
+  const { state } = useRewards();
+  const glass = getGlassTokens(isDark, colors, isHighContrast);
 
-function ExerciseCard({ exercise, isActive, onToggle, theme }: { exercise: any, isActive: boolean, onToggle: () => void, theme: any }) {
-  const { colors, fonts, spacing, borderRadius } = theme;
-  const [timeLeft, setTimeLeft] = useState(exercise.duration);
-  const [isRunning, setIsRunning] = useState(false);
-  const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
-
-  useEffect(() => {
-    if (!isActive) {
-      setIsRunning(false);
-      setTimeLeft(exercise.duration);
-      if (timerRef.current) clearInterval(timerRef.current);
-    }
-  }, [isActive, exercise.duration]);
-
-  useEffect(() => {
-    if (isRunning && timeLeft > 0) {
-      timerRef.current = setInterval(() => {
-        setTimeLeft((prev: number) => prev - 1);
-      }, 1000);
-    } else if (timeLeft === 0) {
-      setIsRunning(false);
-      if (timerRef.current) clearInterval(timerRef.current);
-    }
-    return () => {
-      if (timerRef.current) clearInterval(timerRef.current);
-    };
-  }, [isRunning, timeLeft]);
-
-  const toggleTimer = () => {
-    if (timeLeft === 0) setTimeLeft(exercise.duration);
-    setIsRunning(!isRunning);
+  const close = () => {
+    if (router.canGoBack()) router.back();
   };
 
-  const progress = timeLeft / exercise.duration;
-
-  const styles = StyleSheet.create({
-    exerciseCard: {
-      backgroundColor: colors.card,
-      borderRadius: borderRadius.md,
-      padding: spacing.md,
-      marginBottom: spacing.md,
-      shadowColor: 'rgba(0,0,0,0.2)',
-      shadowOffset: { width: 0, height: 2 },
-      shadowOpacity: 0.8,
-      shadowRadius: 2,
-      elevation: 3,
-    },
-    exerciseHeader: {
-      flexDirection: 'row',
-      justifyContent: 'space-between',
-      alignItems: 'center',
-    },
-    exerciseName: {
-      fontSize: fonts.large,
-      fontWeight: '600',
-      color: colors.text,
-    },
-    exerciseDescription: {
-      fontSize: fonts.medium,
-      color: colors.textSecondary,
-      marginTop: spacing.sm,
-      marginBottom: spacing.md,
-    },
-    expandButton: {
-      padding: spacing.sm,
-    },
-    timerContainer: {
-      alignItems: 'center',
-      marginTop: spacing.sm,
-      padding: spacing.md,
-      backgroundColor: colors.background,
-      borderRadius: borderRadius.md,
-      borderWidth: 1,
-      borderColor: colors.border,
-    },
-    timerText: {
-      fontSize: 32,
-      fontWeight: 'bold',
-      color: timeLeft === 0 ? '#34C759' : colors.primary,
-      marginVertical: spacing.sm,
-    },
-    timerButton: {
-      backgroundColor: timeLeft === 0 ? '#34C759' : (isRunning ? '#FF3B30' : colors.primary),
-      paddingVertical: spacing.sm,
-      paddingHorizontal: spacing.xl,
-      borderRadius: borderRadius.full,
-      marginTop: spacing.sm,
-    },
-    timerButtonText: {
-      color: 'white',
-      fontWeight: 'bold',
-      fontSize: fonts.medium,
-    },
-    progressBarContainer: {
-      width: '100%',
-      height: 8,
-      backgroundColor: colors.border,
-      borderRadius: 4,
-      overflow: 'hidden',
-      marginTop: spacing.sm,
-    },
-    progressBar: {
-      height: '100%',
-      backgroundColor: colors.primary,
-    }
-  });
-
   return (
-    <View style={styles.exerciseCard}>
-      <View style={styles.exerciseHeader}>
-        <Text style={styles.exerciseName}>{exercise.name}</Text>
-        <TouchableOpacity style={styles.expandButton} onPress={onToggle}>
-          <Ionicons name={isActive ? "chevron-up" : "chevron-down"} size={20} color={colors.primary} />
-        </TouchableOpacity>
+    <SafeAreaView style={[styles.container, { backgroundColor: colors.background }]}>
+      <AmbientBackdrop />
+      <View style={styles.header}>
+        {!forced ? (
+          <TouchableOpacity
+            onPress={close}
+            style={[styles.iconButton, { backgroundColor: glass.fillStrong, borderColor: glass.border }]}
+            accessibilityLabel="Go back"
+          >
+            <Ionicons name="arrow-back" size={20} color={colors.text} />
+          </TouchableOpacity>
+        ) : (
+          <View style={styles.iconButton} />
+        )}
+        <Text style={[styles.headerTitle, { color: colors.text, fontSize: fonts.large }]}>
+          Eye exercises
+        </Text>
+        <View style={styles.iconButton} />
       </View>
-      
-      {isActive && (
-        <View>
-          <Text style={styles.exerciseDescription}>
-            {exercise.description}
-          </Text>
-          
-          <View style={styles.timerContainer}>
-            <Text style={styles.timerText}>
-              00:{timeLeft.toString().padStart(2, '0')}
+
+      <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
+        <View style={[styles.introCard, { backgroundColor: glass.fill, borderColor: glass.border }]}>
+          <View style={[styles.introIcon, { backgroundColor: glass.fillStrong }]}>
+            <Ionicons name="fitness-outline" size={22} color={colors.primary} />
+          </View>
+          <View style={styles.introText}>
+            <Text style={[styles.introTitle, { color: colors.text, fontSize: fonts.large }]}>
+              Seven short routines
             </Text>
-            
-            <View style={styles.progressBarContainer}>
-              <View style={[styles.progressBar, { width: `${progress * 100}%` }]} />
-            </View>
-            
-            <TouchableOpacity style={styles.timerButton} onPress={toggleTimer}>
-              <Text style={styles.timerButtonText}>
-                {timeLeft === 0 ? "Done! Reset" : (isRunning ? "Pause" : "Start Exercise")}
-              </Text>
-            </TouchableOpacity>
+            <Text style={[styles.introBody, { color: colors.textSecondary }]}>
+              Pick one routine, or run the full sequence for a complete eye break.
+              Each completed routine earns {15} care points.
+            </Text>
           </View>
         </View>
-      )}
-    </View>
-  );
-}
 
-function EyeExerciseScreen() {
-  const router = useRouter();
-  const theme = useTheme();
-  const { colors, fonts, spacing } = theme;
-  const [activeIndex, setActiveIndex] = useState<number | null>(null);
+        {forced && (
+          <View style={[styles.forcedBanner, { backgroundColor: colors.warningSoft, borderColor: colors.warning }]}>
+            <Ionicons name="lock-closed-outline" size={16} color={colors.warning} />
+            <Text style={[styles.forcedText, { color: colors.warning }]}>
+              Forced mode is on. Complete the routines to continue.
+            </Text>
+          </View>
+        )}
 
-  const handleToggle = useCallback((index: number) => {
-    setActiveIndex(current => current === index ? null : index);
-  }, []);
+        <View style={styles.pointsRow}>
+          <Ionicons name="sparkles-outline" size={14} color={colors.primary} />
+          <Text style={[styles.pointsText, { color: colors.textSecondary }]}>
+            {state.points} care points · {state.streak} day streak
+          </Text>
+        </View>
 
-  const styles = useMemo(() => StyleSheet.create({
-    container: {
-      flex: 1,
-      backgroundColor: colors.background,
-      padding: spacing.md,
-    },
-    header: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      paddingTop: spacing.xl,
-      paddingBottom: spacing.lg,
-    },
-    backButton: {
-      padding: spacing.sm,
-      marginRight: spacing.md,
-    },
-    title: {
-      fontSize: fonts.xxlarge,
-      fontWeight: 'bold',
-      color: colors.text,
-      flex: 1,
-    },
-  }), [colors, fonts, spacing]);
+        {EXERCISES.map(exercise => (
+          <GlassSurface
+            key={exercise.id}
+            variant="card"
+            blur={false}
+            style={styles.cardShell}
+            contentStyle={styles.cardContent}
+          >
+            <View style={styles.cardTop}>
+              <View style={[styles.iconChip, { backgroundColor: colors.primarySoft }]}>
+                <Ionicons name={exercise.icon} size={21} color={colors.primary} />
+              </View>
+              <View style={styles.cardInfo}>
+                <Text style={[styles.cardTitle, { color: colors.text, fontSize: fonts.large }]}>
+                  {exercise.name}
+                </Text>
+                <Text style={[styles.cardMeta, { color: colors.textSecondary }]}>
+                  {exercise.duration}s · {exercise.focus}
+                </Text>
+              </View>
+            </View>
 
-  return (
-    <ScrollView 
-      style={styles.container}
-      showsVerticalScrollIndicator={false}
-      removeClippedSubviews={true}
-    >
-      <View style={styles.header}>
-        <TouchableOpacity style={styles.backButton} onPress={() => router.back()}>
-          <Ionicons name="arrow-back" size={24} color={colors.text} />
+            <Text style={[styles.cardDesc, { color: colors.textSecondary }]}>
+              {exercise.shortDescription}
+            </Text>
+
+            <TouchableOpacity
+              onPress={() =>
+                router.push(
+                  `/exercise/${exercise.id}?forced=${forced ? 'true' : 'false'}` as never,
+                )
+              }
+              style={[styles.startButton, { borderColor: colors.primary }]}
+              activeOpacity={0.8}
+            >
+              <Ionicons name="play" size={14} color={colors.primary} />
+              <Text style={[styles.startButtonText, { color: colors.primary }]}>
+                Start {exercise.name.toLowerCase()}
+              </Text>
+            </TouchableOpacity>
+          </GlassSurface>
+        ))}
+
+        <TouchableOpacity
+          onPress={() => router.push(`/exercise/${EXERCISES[0].id}?routine=1&forced=${forced ? 'true' : 'false'}` as never)}
+          style={[styles.routineButton, { backgroundColor: colors.primary }]}
+          activeOpacity={0.85}
+        >
+          <Ionicons name="play-circle-outline" size={18} color={colors.textOnPrimary} />
+          <Text style={[styles.routineButtonText, { color: colors.textOnPrimary }]}>
+            Start full routine ({Math.round(EXERCISES.reduce((sum, e) => sum + e.duration, 0) / 60)} min)
+          </Text>
         </TouchableOpacity>
-        <Text style={styles.title}>Eye Exercises</Text>
-      </View>
 
-      {exercises.map((exercise, index) => (
-        <ExerciseCard 
-          key={exercise.id}
-          exercise={exercise}
-          isActive={activeIndex === index}
-          onToggle={() => handleToggle(index)}
-          theme={theme}
-        />
-      ))}
-      <View style={{ height: 40 }} />
-    </ScrollView>
+        <Text style={[styles.disclaimer, { color: colors.textSecondary }]}>
+          Stop if you feel pain, dizziness or visual discomfort. These routines support eye
+          comfort and do not replace advice from an eye care professional.
+        </Text>
+
+        <View style={{ height: spacing.xl }} />
+      </ScrollView>
+    </SafeAreaView>
   );
 }
 
-export default React.memo(EyeExerciseScreen);
+const styles = StyleSheet.create({
+  container: { flex: 1 },
+  header: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+  },
+  iconButton: {
+    width: 40,
+    height: 40,
+    borderRadius: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 1,
+    borderColor: 'transparent',
+  },
+  headerTitle: { fontWeight: '700' },
+  content: { paddingHorizontal: 16, paddingBottom: 40 },
+  introCard: {
+    flexDirection: 'row',
+    gap: 12,
+    padding: 14,
+    borderRadius: 16,
+    borderWidth: 1,
+    marginBottom: 14,
+  },
+  introIcon: {
+    width: 42,
+    height: 42,
+    borderRadius: 13,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  introText: { flex: 1 },
+  introTitle: { fontWeight: '700', marginBottom: 3 },
+  introBody: { fontSize: 13, lineHeight: 19 },
+  forcedBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    borderWidth: 1,
+    borderRadius: 12,
+    padding: 12,
+    marginBottom: 14,
+  },
+  forcedText: { flex: 1, fontSize: 12, fontWeight: '600', lineHeight: 17 },
+  pointsRow: { flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 12 },
+  pointsText: { fontSize: 12, fontWeight: '600' },
+  cardShell: { marginBottom: 12 },
+  cardContent: { padding: 14 },
+  cardTop: { flexDirection: 'row', alignItems: 'center', marginBottom: 8 },
+  iconChip: {
+    width: 44,
+    height: 44,
+    borderRadius: 13,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginRight: 11,
+  },
+  cardInfo: { flex: 1 },
+  cardTitle: { fontWeight: '700' },
+  cardMeta: { fontSize: 11, fontWeight: '600', marginTop: 2 },
+  cardDesc: { fontSize: 13, lineHeight: 19, marginBottom: 12 },
+  startButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    borderWidth: 1,
+    borderRadius: 10,
+    paddingVertical: 10,
+  },
+  startButtonText: { fontSize: 13, fontWeight: '700' },
+  routineButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    paddingVertical: 15,
+    borderRadius: 14,
+    marginTop: 4,
+  },
+  routineButtonText: { fontSize: 15, fontWeight: '700' },
+  disclaimer: {
+    fontSize: 11,
+    lineHeight: 17,
+    textAlign: 'center',
+    marginTop: 18,
+  },
+});

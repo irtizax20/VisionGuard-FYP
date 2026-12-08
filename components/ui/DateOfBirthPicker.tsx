@@ -3,6 +3,7 @@ import { Ionicons } from '@expo/vector-icons';
 import DateTimePicker, { DateTimePickerAndroid } from '@react-native-community/datetimepicker';
 import React, { useMemo, useState } from 'react';
 import { Dimensions, Modal, Platform, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { useTheme } from '../../hooks/useTheme';
 // Date of Birth Picker Component
 const { width } = Dimensions.get('window');
 
@@ -15,8 +16,9 @@ interface DateOfBirthPickerProps {
 export const DateOfBirthPicker: React.FC<DateOfBirthPickerProps> = ({
   value,
   onDateChange,
-  placeholder = 'Date of Birth (YYYY-MM-DD)'
+  placeholder = 'Date of birth (YYYY-MM-DD)'
 }) => {
+  const { colors, fonts } = useTheme();
   const [isFocused, setIsFocused] = useState(false);
   const [showIOSPicker, setShowIOSPicker] = useState(false);
 
@@ -41,11 +43,11 @@ export const DateOfBirthPicker: React.FC<DateOfBirthPickerProps> = ({
   };
 
   const getBorderColor = (): string => {
-    if (!isFocused && !value) return '#DADCE0';
-    if (isFocused) return '#4285F4';
-    if (value && isValidDate(value)) return '#4CAF50';
-    if (value && !isValidDate(value)) return '#F44336';
-    return '#DADCE0';
+    if (!isFocused && !value) return colors.border;
+    if (isFocused) return colors.info;
+    if (value && isValidDate(value)) return colors.success;
+    if (value && !isValidDate(value)) return colors.error;
+    return colors.border;
   };
 
   const getHelperText = (): string | null => {
@@ -101,7 +103,7 @@ export const DateOfBirthPicker: React.FC<DateOfBirthPickerProps> = ({
         onPress={openPicker}
         disabled={Platform.OS === 'web'}
       >
-        <View style={[styles.inputContainer, { borderColor: getBorderColor() }]}>
+        <View style={[styles.inputContainer, { backgroundColor: colors.surface, borderColor: getBorderColor() }]}>
           <Ionicons
             name="calendar-outline"
             size={20}
@@ -110,9 +112,9 @@ export const DateOfBirthPicker: React.FC<DateOfBirthPickerProps> = ({
           />
           {Platform.OS === 'web' ? (
             <TextInput
-              style={styles.input}
+              style={[styles.input, { color: colors.text, fontSize: fonts.medium }]}
               placeholder={placeholder}
-              placeholderTextColor="#8A9BA8"
+              placeholderTextColor={colors.textSecondary}
               value={value}
               onChangeText={(txt) => {
                 // Remove all non-digits
@@ -133,9 +135,9 @@ export const DateOfBirthPicker: React.FC<DateOfBirthPickerProps> = ({
             />
           ) : (
             <TextInput
-              style={styles.input}
+              style={[styles.input, { color: colors.text, fontSize: fonts.medium }]}
               placeholder={placeholder}
-              placeholderTextColor="#8A9BA8"
+              placeholderTextColor={colors.textSecondary}
               value={value}
               editable={false}
               pointerEvents="none"
@@ -147,11 +149,11 @@ export const DateOfBirthPicker: React.FC<DateOfBirthPickerProps> = ({
       {Platform.OS === 'ios' && showIOSPicker && (
         <Modal transparent animationType="slide" visible={showIOSPicker} onRequestClose={closeIOSPicker}>
           <View style={styles.modalBackdrop}>
-            <View style={styles.modalPanel}>
+            <View style={[styles.modalPanel, { backgroundColor: colors.card }]}>
               <View style={styles.modalHeader}>
-                <Text style={styles.modalTitle}>Select Date of Birth</Text>
+                <Text style={[styles.modalTitle, { color: colors.text, fontSize: fonts.medium }]}>Select date of birth</Text>
                 <TouchableOpacity onPress={closeIOSPicker}>
-                  <Text style={styles.modalDone}>Done</Text>
+                  <Text style={[styles.modalDone, { color: colors.primary, fontSize: fonts.medium }]}>Done</Text>
                 </TouchableOpacity>
               </View>
               <DateTimePicker
@@ -174,13 +176,13 @@ export const DateOfBirthPicker: React.FC<DateOfBirthPickerProps> = ({
         <View
           style={[
             styles.helperContainer,
-            { backgroundColor: isValidDate(value) ? '#E8F5E8' : '#FFF3E0' },
+            { backgroundColor: isValidDate(value) ? colors.successSoft : colors.warningSoft },
           ]}
         >
           <Text
             style={[
               styles.helperText,
-              { color: isValidDate(value) ? '#4CAF50' : '#FF9800' },
+              { color: isValidDate(value) ? colors.success : colors.warning, fontSize: fonts.small },
             ]}
           >
             {getHelperText()}
@@ -198,7 +200,6 @@ const styles = StyleSheet.create({
   inputContainer: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#FAFAFA',
     borderRadius: 8,
     borderWidth: 1.5,
     paddingHorizontal: 16,
@@ -211,7 +212,6 @@ const styles = StyleSheet.create({
     flex: 1,
     height: 52,
     fontSize: 16,
-    color: '#2B383D',
     fontWeight: '400',
   },
   helperContainer: {
@@ -229,7 +229,6 @@ const styles = StyleSheet.create({
     justifyContent: 'flex-end',
   },
   modalPanel: {
-    backgroundColor: '#fff',
     paddingTop: 12,
     paddingBottom: 24,
     borderTopLeftRadius: 12,
@@ -245,11 +244,9 @@ const styles = StyleSheet.create({
   modalTitle: {
     fontSize: 16,
     fontWeight: '600',
-    color: '#2B383D',
   },
   modalDone: {
     fontSize: 16,
     fontWeight: '600',
-    color: '#2B383D',
   },
 });

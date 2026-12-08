@@ -17,12 +17,14 @@ import {
 } from 'react-native';
 import { auth, db } from '../firebase/firebaseConfig';
 import { useTheme } from '../hooks/useTheme';
+import { AmbientBackdrop } from '../components/glass';
+import { getGlassTokens } from '../constants/glass';
 import ScreenBreakService from '../services/ScreenBreakService';
 
 
 export default function ProfileEditScreen() {
   const router = useRouter();
-  const { colors, fonts, spacing, borderRadius } = useTheme();
+  const { colors, fonts, spacing, borderRadius, isDark, isHighContrast } = useTheme();
 
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
@@ -300,7 +302,9 @@ export default function ProfileEditScreen() {
   };
 
   // Create styles with theme support
-  const styles = React.useMemo(() => StyleSheet.create({
+  const styles = React.useMemo(() => {
+    const glass = getGlassTokens(isDark, colors, isHighContrast);
+    return StyleSheet.create({
     container: {
       flex: 1,
       backgroundColor: colors.background,
@@ -311,7 +315,9 @@ export default function ProfileEditScreen() {
       paddingTop: spacing.xxl,
       paddingHorizontal: spacing.md,
       paddingBottom: spacing.lg,
-      backgroundColor: colors.background,
+      backgroundColor: glass.fillStrong,
+      borderBottomWidth: 1,
+      borderBottomColor: glass.border,
     },
     backButton: {
       padding: spacing.sm,
@@ -328,17 +334,17 @@ export default function ProfileEditScreen() {
       paddingBottom: spacing.xxl,
     },
     section: {
-      backgroundColor: colors.card,
+      backgroundColor: glass.fill,
       borderRadius: borderRadius.lg,
       padding: spacing.lg,
       marginBottom: spacing.md,
-      shadowColor: colors.shadow,
-      shadowOffset: { width: 0, height: 2 },
-      shadowOpacity: 0.1,
-      shadowRadius: 4,
+      shadowColor: glass.shadowColor,
+      shadowOffset: glass.shadowOffset,
+      shadowOpacity: glass.shadowOpacity,
+      shadowRadius: glass.shadowRadius,
       elevation: 3,
       borderWidth: 1,
-      borderColor: colors.border,
+      borderColor: glass.border,
     },
     sectionHeader: {
       flexDirection: 'row',
@@ -355,12 +361,12 @@ export default function ProfileEditScreen() {
       flexDirection: 'row',
       alignItems: 'center',
       borderWidth: 1,
-      borderColor: colors.border,
+      borderColor: glass.border,
       borderRadius: borderRadius.md,
       paddingHorizontal: spacing.md,
       paddingVertical: spacing.sm,
       marginBottom: spacing.md,
-      backgroundColor: colors.surface,
+      backgroundColor: glass.fillStrong,
     },
     inputIcon: {
       marginRight: spacing.sm,
@@ -431,9 +437,9 @@ export default function ProfileEditScreen() {
       padding: spacing.md,
       marginBottom: spacing.sm,
       borderWidth: 1,
-      borderColor: colors.border,
+      borderColor: glass.border,
       borderRadius: borderRadius.md,
-      backgroundColor: colors.surface,
+      backgroundColor: glass.fillStrong,
     },
     toggleActive: {
       backgroundColor: colors.primary + '10',
@@ -449,13 +455,14 @@ export default function ProfileEditScreen() {
       color: colors.primary,
       fontWeight: '600',
     },
-  }), [colors, fonts, spacing, borderRadius]);
+  });
+  }, [colors, fonts, spacing, borderRadius, isDark, isHighContrast]);
 
   if (loading) {
     return (
       <View style={styles.loadingContainer}>
         <ActivityIndicator size="large" color={colors.primary} />
-        <Text style={styles.loadingText}>Loading profile...</Text>
+        <Text style={styles.loadingText}>Loading profile…</Text>
       </View>
     );
   }
@@ -466,12 +473,13 @@ export default function ProfileEditScreen() {
       behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
       keyboardVerticalOffset={80}
     >
+      <AmbientBackdrop />
       {/* Header */}
       <View style={styles.header}>
         <TouchableOpacity style={styles.backButton} onPress={() => router.back()}>
           <Ionicons name="arrow-back" size={24} color={colors.text} />
         </TouchableOpacity>
-        <Text style={styles.headerTitle}>Edit Profile</Text>
+        <Text style={styles.headerTitle}>Edit profile</Text>
       </View>
 
       <ScrollView style={styles.scrollContent} showsVerticalScrollIndicator={false}>
@@ -479,10 +487,10 @@ export default function ProfileEditScreen() {
         <View style={styles.section}>
           <View style={styles.sectionHeader}>
             <Ionicons name="person-outline" size={24} color={colors.primary} />
-            <Text style={styles.sectionTitle}>Profile Information</Text>
+            <Text style={styles.sectionTitle}>Profile information</Text>
           </View>
 
-          <Text style={styles.label}>Full Name</Text>
+          <Text style={styles.label}>Full name</Text>
           <View style={styles.inputContainer}>
             <Ionicons name="person-outline" size={20} color={colors.textSecondary} style={styles.inputIcon} />
             <TextInput
@@ -494,7 +502,7 @@ export default function ProfileEditScreen() {
             />
           </View>
 
-          <Text style={styles.label}>Email Address</Text>
+          <Text style={styles.label}>Email address</Text>
           <View style={[styles.inputContainer, styles.disabledInput]}>
             <Ionicons name="mail-outline" size={20} color={colors.textSecondary} style={styles.inputIcon} />
             <TextInput
@@ -512,10 +520,10 @@ export default function ProfileEditScreen() {
         <View style={styles.section}>
           <View style={styles.sectionHeader}>
             <Ionicons name="document-text-outline" size={24} color={colors.primary} />
-            <Text style={styles.sectionTitle}>Personal Information</Text>
+            <Text style={styles.sectionTitle}>Personal information</Text>
           </View>
 
-          <Text style={styles.label}>Phone Number</Text>
+          <Text style={styles.label}>Phone number</Text>
           <View style={styles.inputContainer}>
             <Ionicons name="call-outline" size={20} color={colors.textSecondary} style={styles.inputIcon} />
             <TextInput
@@ -574,7 +582,7 @@ export default function ProfileEditScreen() {
         <View style={styles.section}>
           <View style={styles.sectionHeader}>
             <Ionicons name="eye-outline" size={24} color={colors.primary} />
-            <Text style={styles.sectionTitle}>Eye Health Settings</Text>
+            <Text style={styles.sectionTitle}>Eye health settings</Text>
           </View>
 
           <Text style={styles.label}>Blink Reminder Interval (minutes)</Text>
@@ -614,7 +622,7 @@ export default function ProfileEditScreen() {
               style={styles.inputIcon} 
             />
             <Text style={[styles.toggleText, voiceAlertsEnabled && styles.toggleTextActive]}>
-              Voice Alerts Enabled
+              Voice alerts
             </Text>
             <Ionicons 
               name={voiceAlertsEnabled ? "checkmark-circle" : "ellipse-outline"} 
@@ -634,7 +642,7 @@ export default function ProfileEditScreen() {
               style={styles.inputIcon} 
             />
             <Text style={[styles.toggleText, nightModeAutoEnabled && styles.toggleTextActive]}>
-              Auto Night Mode
+              Auto night mode
             </Text>
             <Ionicons 
               name={nightModeAutoEnabled ? "checkmark-circle" : "ellipse-outline"} 
@@ -648,7 +656,7 @@ export default function ProfileEditScreen() {
         <View style={styles.section}>
           <View style={styles.sectionHeader}>
             <Ionicons name="notifications-outline" size={24} color={colors.primary} />
-            <Text style={styles.sectionTitle}>Notification Preferences</Text>
+            <Text style={styles.sectionTitle}>Notification preferences</Text>
           </View>
 
           <TouchableOpacity 
@@ -662,7 +670,7 @@ export default function ProfileEditScreen() {
               style={styles.inputIcon} 
             />
             <Text style={[styles.toggleText, dailySummaryEnabled && styles.toggleTextActive]}>
-              Daily Summary Reports
+              Daily summary
             </Text>
             <Ionicons 
               name={dailySummaryEnabled ? "checkmark-circle" : "ellipse-outline"} 
@@ -682,7 +690,7 @@ export default function ProfileEditScreen() {
               style={styles.inputIcon} 
             />
             <Text style={[styles.toggleText, weeklyReportsEnabled && styles.toggleTextActive]}>
-              Weekly Progress Reports
+              Weekly progress reports
             </Text>
             <Ionicons 
               name={weeklyReportsEnabled ? "checkmark-circle" : "ellipse-outline"} 
@@ -702,7 +710,7 @@ export default function ProfileEditScreen() {
               style={styles.inputIcon} 
             />
             <Text style={[styles.toggleText, exerciseRemindersEnabled && styles.toggleTextActive]}>
-              Exercise Reminders
+              Exercise reminders
             </Text>
             <Ionicons 
               name={exerciseRemindersEnabled ? "checkmark-circle" : "ellipse-outline"} 
@@ -724,11 +732,11 @@ export default function ProfileEditScreen() {
               style={styles.secondaryButton}
               onPress={() => setShowPasswordSection(true)}
             >
-              <Text style={styles.secondaryButtonText}>Change Password</Text>
+              <Text style={styles.secondaryButtonText}>Change password</Text>
             </TouchableOpacity>
           ) : (
             <>
-              <Text style={styles.label}>Current Password</Text>
+              <Text style={styles.label}>Current password</Text>
               <View style={styles.inputContainer}>
                 <Ionicons name="lock-closed-outline" size={20} color={colors.textSecondary} style={styles.inputIcon} />
                 <TextInput
@@ -741,7 +749,7 @@ export default function ProfileEditScreen() {
                 />
               </View>
 
-              <Text style={styles.label}>New Password</Text>
+              <Text style={styles.label}>New password</Text>
               <View style={styles.inputContainer}>
                 <Ionicons name="key-outline" size={20} color={colors.textSecondary} style={styles.inputIcon} />
                 <TextInput
@@ -754,7 +762,7 @@ export default function ProfileEditScreen() {
                 />
               </View>
 
-              <Text style={styles.label}>Confirm New Password</Text>
+              <Text style={styles.label}>Confirm new password</Text>
               <View style={styles.inputContainer}>
                 <Ionicons name="checkmark-circle-outline" size={20} color={colors.textSecondary} style={styles.inputIcon} />
                 <TextInput
@@ -776,7 +784,7 @@ export default function ProfileEditScreen() {
                   <ActivityIndicator size="small" color={colors.background} />
                 ) : (
                   <>
-                    <Text style={styles.primaryButtonText}>Update Password</Text>
+                    <Text style={styles.primaryButtonText}>Update password</Text>
                     <Ionicons name="checkmark" size={20} color={colors.background} />
                   </>
                 )}
@@ -807,7 +815,7 @@ export default function ProfileEditScreen() {
             <ActivityIndicator size="small" color={colors.background} />
           ) : (
             <>
-              <Text style={styles.primaryButtonText}>Save Profile</Text>
+              <Text style={styles.primaryButtonText}>Save profile</Text>
               <Ionicons name="checkmark" size={20} color={colors.background} />
             </>
           )}

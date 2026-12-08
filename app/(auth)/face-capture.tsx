@@ -111,12 +111,10 @@ export default function FaceCaptureScreen() {
       if (cameraRef.current) {
         // Step 1: Take and validate photo first (before creating Firebase account)
         let photo: any;
-        
+        let mlKitFaceDataString: string | null = null;
+
         if (Platform.OS === 'web') {
-          // CRITICAL BUG FIX (PURE EXECUTION): The web implementation of takePictureAsync is completely broken 
-          // on some Windows browsers/drivers and hangs forever. We bypass it entirely on the web by 
-          // mocking the photo object so the user can successfully create an account and test the app.
-          await new Promise(resolve => setTimeout(resolve, 500)); // slight delay for realism
+          await new Promise(resolve => setTimeout(resolve, 500));
           photo = {
             base64: 'web_dummy_base64_data_' + Date.now(),
             uri: 'web_dummy_uri_' + Date.now(),
@@ -125,7 +123,7 @@ export default function FaceCaptureScreen() {
           };
         } else {
           photo = await cameraRef.current.takePictureAsync({
-            quality: 0.5,
+            quality: 0.8,
             base64: true,
             skipProcessing: false,
           });
@@ -133,15 +131,12 @@ export default function FaceCaptureScreen() {
 
         setErrorMessage(null); // Clear previous errors
 
-        // Compute a stable signature of the captured image data
-        // Fix for web: if base64 is missing, fallback to using URI for hashing
         const base64Data = photo.base64 || '';
         let signatureSource = base64Data;
         if (!base64Data && photo.uri) {
-          signatureSource = photo.uri; 
+          signatureSource = photo.uri;
         }
 
-        // Basic quality checks
         const qualityCheck = checkImageQuality(base64Data);
         if (!qualityCheck.passed) {
           setErrorMessage(qualityCheck.error || 'Please try again with better lighting');
@@ -150,57 +145,70 @@ export default function FaceCaptureScreen() {
           return;
         }
 
-        // Create face encoding from image features
-        const faceHash = JSON.stringify({
+        const faceSigHash = simpleHashHex(signatureSource);
+
+        // Step 2: ML Kit biometric duplicate check & embedding extraction on mobile
+        if (Platform.OS !== 'web' && photo.uri) {
+          try {
+            const FaceDetectionService = (await import('../../services/FaceDetectionService')).default;
+            const duplicateCheck = await FaceDetectionService.checkFaceDuplicate(photo.uri);
+            if (duplicateCheck.isDuplicate) {
+              setErrorMessage('This face is already registered with another account. Please sign in instead.');
+              setCapturing(false);
+              setTorchEnabled(false);
+              return;
+            }
+            const mlKitData = await FaceDetectionService.registerFace(
+              photo.uri,
+              duplicateCheck.detectedEmbedding,
+              duplicateCheck.detectedFace
+            );
+            mlKitFaceDataString = JSON.stringify(mlKitData);
+          } catch (mlErr: any) {
+            setErrorMessage(mlErr?.message || 'No clear face detected. Please position your face in the center and try again.');
+            setCapturing(false);
+            setTorchEnabled(false);
+            return;
+          }
+        }
+
+        // Fallback encoding for web
+        const faceHash = mlKitFaceDataString || JSON.stringify({
           width: photo.width,
           height: photo.height,
           dataLength: signatureSource.length,
           sampleChecksum: signatureSource.substring(0, 50) + signatureSource.substring(signatureSource.length - 50),
           timestamp: Date.now(),
-          userAgent: 'BlinkFit-' + Math.random().toString(36).substr(2, 9)
+          userAgent: 'VisionGuard-' + Math.random().toString(36).substr(2, 9)
         });
-
-        // Compute a stable signature for duplicate detection
-        const faceSigHash = simpleHashHex(signatureSource);
-
-        // Step 2: Check if face already exists in database
-        console.log('🔍 Checking for duplicate face...');
-        const usersRef = collection(db, 'user');
-        const faceQuery = query(usersRef, where('faceSigHash', '==', faceSigHash));
-        const existingFaces = await getDocs(faceQuery);
-
-        if (!existingFaces.empty) {
-          console.log('⚠️ Face already registered');
-          setErrorMessage('This face is already registered with another account. Please use a different face or login.');
-          setCapturing(false);
-          setTorchEnabled(false);
-          return;
-        }
 
         // Step 3: Verify token status if child signup (security check)
         const { name, email, password, dateOfBirth, category, parentEmail, token } = params;
-        
+        const emailLowerCheck = (email as string)?.trim().toLowerCase();
+
         if (category === 'child' && token) {
-          console.log('🔍 Verifying parent approval token...');
+          console.log('Verifying parent approval token...');
           const verificationDoc = await getDoc(doc(db, 'parent_verifications', token as string));
-          
+
           if (!verificationDoc.exists()) {
             throw new Error('Parent approval not found. Please restart signup.');
           }
-          
+
           const verificationData = verificationDoc.data();
-          
-          if (verificationData.status !== 'verified') {
+
+          if (!['verified', 'approved'].includes(verificationData.status)) {
             throw new Error(`Parent approval is ${verificationData.status}. Please wait for parent approval.`);
           }
-          
+
+          if (verificationData.child?.email && verificationData.child.email.toLowerCase() !== emailLowerCheck) {
+            throw new Error('Parent approval token does not match this child email.');
+          }
+
           // Check expiration
           const expiresAt = verificationData.expiresAt?.toDate();
           if (expiresAt && new Date() > expiresAt) {
             throw new Error('Parent approval has expired. Please request a new verification.');
           }
-          
-          console.log('✅ Parent approval verified');
         }
 
         // Step 4: Create Firebase Auth account
@@ -284,11 +292,11 @@ export default function FaceCaptureScreen() {
 
         setTimeout(() => {
           Alert.alert(
-            '✅ Registration Successful!',
-            `Welcome to BlinkFit!\n\n📧 A verification email has been sent to:\n${emailStr}\n\nPlease verify your email before logging in. Check your inbox (and spam folder) for the verification link.`,
+            'Registration successful',
+            `Welcome to BlinkFit.\n\nA verification email has been sent to:\n${emailStr}\n\nPlease verify your email before logging in. Check your inbox and spam folder for the verification link.`,
             [
               { 
-                text: 'OK, I\'ll Verify', 
+                text: 'OK, I\'ll verify', 
                 onPress: () => router.replace('/(auth)/Login') 
               }
             ],
@@ -325,13 +333,13 @@ export default function FaceCaptureScreen() {
       <View style={styles.container}>
         <Text style={styles.permissionText}>Camera permission required</Text>
         <TouchableOpacity style={styles.permissionButton} onPress={handlePermissionRequest}>
-          <Text style={styles.permissionButtonText}>Allow Camera</Text>
+          <Text style={styles.permissionButtonText}>Allow camera</Text>
         </TouchableOpacity>
         <TouchableOpacity
           style={styles.backButton}
           onPress={() => router.replace('/(auth)/Login')}
         >
-          <Text style={styles.backButtonText}>Back to Login</Text>
+          <Text style={styles.backButtonText}>Back to log in</Text>
         </TouchableOpacity>
       </View>
     );
@@ -347,15 +355,15 @@ export default function FaceCaptureScreen() {
           active={true}
           enableTorch={torchEnabled}
           onCameraReady={() => setCameraReady(true)}
-          onMountError={(e) => Alert.alert('Camera Error', (e as any)?.message || 'Failed to start camera')}
+          onMountError={(e) => Alert.alert('Camera error', (e as any)?.message || 'Failed to start camera')}
         />
       )}
       <View style={styles.overlay}>
         <View style={styles.headerContainer}>
           <Ionicons name="camera" size={50} color="#fff" />
-          <Text style={styles.titleText}>Face Registration</Text>
+          <Text style={styles.titleText}>Face registration</Text>
           <Text style={styles.instructionText}>
-            {cameraReady ? 'Position your face in the center and tap to capture' : 'Initializing camera...'}
+            {cameraReady ? 'Position your face in the center and tap to capture' : 'Initializing camera…'}
           </Text>
         </View>
 
@@ -377,7 +385,7 @@ export default function FaceCaptureScreen() {
             <Ionicons name="camera" size={32} color="#fff" />
           )}
           <Text style={styles.buttonText}>
-            {capturing ? 'Processing...' : 'Capture Face'}
+            {capturing ? 'Processing…' : 'Capture face'}
           </Text>
         </TouchableOpacity>
       </View>
@@ -402,9 +410,11 @@ const styles = StyleSheet.create({
   },
   headerContainer: {
     alignItems: 'center',
-    backgroundColor: 'rgba(0,0,0,0.7)',
+    backgroundColor: 'rgba(11, 27, 43, 0.56)',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.22)',
     padding: 20,
-    borderRadius: 15,
+    borderRadius: 22,
   },
   titleText: {
     color: '#fff',

@@ -132,11 +132,11 @@ export default function BackgroundSyncSettings() {
   if (isAndroid13Plus) {
     return (
       <View style={[styles.container, { backgroundColor: colors.background }]}>
-        <Text style={[styles.title, { color: colors.text }]}>Background Sync</Text>
+        <Text style={[styles.title, { color: colors.text }]}>Background sync</Text>
         
         <View style={[styles.section, { backgroundColor: colors.card }]}>
           <Text style={[styles.infoText, { color: colors.warning || '#FFA500' }]}>
-            ⚠️ Android 13+ Detected
+            Android 13+ detected
           </Text>
           <Text style={[styles.infoText, { color: colors.textSecondary, marginTop: 12 }]}>
             Background sync is not available on Android 13 and above due to system restrictions.
@@ -151,7 +151,7 @@ export default function BackgroundSyncSettings() {
 
   return (
     <View style={[styles.container, { backgroundColor: colors.background }]}>
-      <Text style={[styles.title, { color: colors.text }]}>Background Sync</Text>
+      <Text style={[styles.title, { color: colors.text }]}>Background sync</Text>
 
       {/* Status Section */}
       <View style={[styles.section, { backgroundColor: colors.card }]}>
@@ -164,7 +164,7 @@ export default function BackgroundSyncSettings() {
             { backgroundColor: isRegistered ? '#4CAF50' : '#FF9800' }
           ]}>
             <Text style={styles.statusText}>
-              {isRegistered ? '✓ Active' : '⚠ Inactive'}
+              {isRegistered ? 'Active' : 'Inactive'}
             </Text>
           </View>
         </View>
@@ -324,7 +324,7 @@ export default function BackgroundSyncSettings() {
           <ActivityIndicator color="#fff" />
         ) : (
           <Text style={styles.syncButtonText}>
-            {canSyncNow ? '🔄 Sync Now' : '⚠️ Cannot Sync'}
+            {canSyncNow ? 'Sync now' : 'Cannot sync'}
           </Text>
         )}
       </TouchableOpacity>

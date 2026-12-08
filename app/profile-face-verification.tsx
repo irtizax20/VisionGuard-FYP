@@ -6,6 +6,8 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Alert, Dimensions, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { auth, db } from '../firebase/firebaseConfig';
 import { useTheme } from '../hooks/useTheme';
+import { AmbientBackdrop } from '../components/glass';
+import { getGlassTokens } from '../constants/glass';
 import FaceDetectionService, { type FaceData } from '../services/FaceDetectionService';
 import { safeJSONParse } from '../utils/errorHandling';
 
@@ -14,7 +16,7 @@ const { width } = Dimensions.get('window');
 export default function ProfileFaceVerificationScreen() {
   const router = useRouter();
   const params = useLocalSearchParams();
-  const { colors, fonts, spacing, borderRadius } = useTheme();
+  const { colors, fonts, spacing, borderRadius, isDark, isHighContrast } = useTheme();
 
   const cameraRef = useRef<CameraView | null>(null);
   const [permission, requestPermission] = useCameraPermissions();
@@ -117,7 +119,7 @@ export default function ProfileFaceVerificationScreen() {
           }
 
           Alert.alert(
-            'Profile Updated Successfully! ✅',
+            'Profile updated successfully',
             `Face verification completed (${(verificationResult.similarity * 100).toFixed(1)}% match).\n\nYour profile changes have been saved.`,
             [
               {
@@ -132,9 +134,9 @@ export default function ProfileFaceVerificationScreen() {
         } else {
           Alert.alert(
             'Verification Failed',
-            `🚫 ${verificationResult.message}\n\nSimilarity: ${(verificationResult.similarity * 100).toFixed(1)}%\n\nProfile changes were not saved. Please try again.`,
+            `${verificationResult.message}\n\nSimilarity: ${(verificationResult.similarity * 100).toFixed(1)}%\n\nProfile changes were not saved. Please try again.`,
             [
-              { text: 'Try Again', onPress: () => setVerifying(false) },
+              { text: 'Try again', onPress: () => setVerifying(false) },
               {
                 text: 'Cancel',
                 onPress: () => router.back(),
@@ -151,7 +153,9 @@ export default function ProfileFaceVerificationScreen() {
     }
   };
 
-  const styles = React.useMemo(() => StyleSheet.create({
+  const styles = React.useMemo(() => {
+    const glass = getGlassTokens(isDark, colors, isHighContrast);
+    return StyleSheet.create({
     container: {
       flex: 1,
       backgroundColor: colors.background,
@@ -162,7 +166,9 @@ export default function ProfileFaceVerificationScreen() {
       paddingTop: spacing.xxl,
       paddingHorizontal: spacing.md,
       paddingBottom: spacing.lg,
-      backgroundColor: colors.background,
+      backgroundColor: glass.fillStrong,
+      borderBottomWidth: 1,
+      borderBottomColor: glass.border,
     },
     backButton: {
       padding: spacing.sm,
@@ -175,12 +181,12 @@ export default function ProfileFaceVerificationScreen() {
       flex: 1,
     },
     infoSection: {
-      backgroundColor: colors.card,
+      backgroundColor: glass.fill,
       margin: spacing.md,
       padding: spacing.lg,
       borderRadius: borderRadius.lg,
       borderWidth: 1,
-      borderColor: colors.border,
+      borderColor: glass.border,
     },
     infoTitle: {
       fontSize: fonts.large,
@@ -195,7 +201,7 @@ export default function ProfileFaceVerificationScreen() {
       marginBottom: spacing.md,
     },
     changesContainer: {
-      backgroundColor: colors.surface,
+      backgroundColor: glass.fillStrong,
       padding: spacing.md,
       borderRadius: borderRadius.md,
       marginTop: spacing.sm,
@@ -251,7 +257,9 @@ export default function ProfileFaceVerificationScreen() {
       flexDirection: 'row',
       justifyContent: 'space-around',
       padding: spacing.md,
-      backgroundColor: colors.background,
+      backgroundColor: glass.fillStrong,
+      borderTopWidth: 1,
+      borderTopColor: glass.border,
     },
     button: {
       paddingVertical: spacing.md,
@@ -264,7 +272,7 @@ export default function ProfileFaceVerificationScreen() {
       backgroundColor: colors.primary,
     },
     cancelButton: {
-      backgroundColor: colors.surface,
+      backgroundColor: glass.fillStrong,
       borderWidth: 1,
       borderColor: colors.error,
     },
@@ -302,7 +310,8 @@ export default function ProfileFaceVerificationScreen() {
       fontSize: fonts.medium,
       fontWeight: '600',
     },
-  }), [colors, fonts, spacing, borderRadius]);
+  });
+  }, [colors, fonts, spacing, borderRadius, isDark, isHighContrast]);
 
   if (!permission) {
     return <View />;
@@ -315,7 +324,7 @@ export default function ProfileFaceVerificationScreen() {
           Camera permission is required for face verification
         </Text>
         <TouchableOpacity style={styles.permissionButton} onPress={requestPermission}>
-          <Text style={styles.permissionButtonText}>Allow Camera</Text>
+          <Text style={styles.permissionButtonText}>Allow camera</Text>
         </TouchableOpacity>
       </View>
     );
@@ -323,33 +332,34 @@ export default function ProfileFaceVerificationScreen() {
 
   return (
     <View style={styles.container}>
+      <AmbientBackdrop />
       {/* Header */}
       <View style={styles.header}>
         <TouchableOpacity style={styles.backButton} onPress={() => router.back()}>
           <Ionicons name="arrow-back" size={24} color={colors.text} />
         </TouchableOpacity>
-        <Text style={styles.headerTitle}>Face Verification Required</Text>
+        <Text style={styles.headerTitle}>Face verification required</Text>
       </View>
 
       {/* Info Section */}
       <View style={styles.infoSection}>
-        <Text style={styles.infoTitle}>🔐 Security Check</Text>
+        <Text style={styles.infoTitle}>Security check</Text>
         <Text style={styles.infoText}>
           For your security, we need to verify your identity before applying sensitive profile changes.
         </Text>
 
         {pendingChanges && (
           <View style={styles.changesContainer}>
-            <Text style={styles.changesTitle}>Pending Changes:</Text>
+            <Text style={styles.changesTitle}>Pending changes</Text>
             {pendingChanges.dateOfBirth && (
               <Text style={styles.changeItem}>
-                • Date of Birth: {new Date(pendingChanges.dateOfBirth).toLocaleDateString()}
+                • Date of birth: {new Date(pendingChanges.dateOfBirth).toLocaleDateString()}
               </Text>
             )}
             <Text style={styles.changeItem}>• Name: {pendingChanges.name}</Text>
             <Text style={styles.changeItem}>• Category: {pendingChanges.category}</Text>
             {pendingChanges.parentEmail && (
-              <Text style={styles.changeItem}>• Parent Email: {pendingChanges.parentEmail}</Text>
+              <Text style={styles.changeItem}>• Parent email: {pendingChanges.parentEmail}</Text>
             )}
           </View>
         )}
@@ -365,7 +375,7 @@ export default function ProfileFaceVerificationScreen() {
           <View style={styles.cameraOverlay}>
             <View style={styles.faceOutline} />
             <Text style={styles.instructionText}>
-              Position your face within the circle and tap &quot;Verify Face&quot; when ready
+              Position your face within the circle and tap “Verify face” when ready
             </Text>
           </View>
         </CameraView>
@@ -386,7 +396,7 @@ export default function ProfileFaceVerificationScreen() {
           disabled={verifying}
         >
           <Text style={[styles.buttonText, styles.verifyButtonText]}>
-            {verifying ? 'Verifying...' : 'Verify Face'}
+            {verifying ? 'Verifying…' : 'Verify face'}
           </Text>
         </TouchableOpacity>
       </View>

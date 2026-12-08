@@ -1,6 +1,7 @@
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
-import { doc, onSnapshot } from 'firebase/firestore';
+import { fetchSignInMethodsForEmail } from 'firebase/auth';
+import { collection, doc, getDocs, onSnapshot, query, where } from 'firebase/firestore';
 import React, { useEffect, useState } from 'react';
 import ParentAuthModal from '../../components/ParentAuthModal';
 import {
@@ -16,15 +17,26 @@ import {
   TouchableOpacity,
   View
 } from 'react-native';
-import { db } from '../../firebase/firebaseConfig';
+import { auth, db } from '../../firebase/firebaseConfig';
+import registrationService from '../../services/RegistrationService';
 // import { validateParentEmail } from '../../utils/ParentVerification';
 import { DateOfBirthPicker } from '../../components/ui/DateOfBirthPicker';
+import { AmbientBackdrop } from '../../components/glass';
+import { getGlassTokens } from '../../constants/glass';
+import { useTheme } from '../../hooks/useTheme';
 // Sign Up Screen Component
 const { width, height } = Dimensions.get('window');
 
 
 
 export default function SignUpScreen() {
+  const { colors, fonts, isDark, isHighContrast } = useTheme();
+  const glass = React.useMemo(
+    () => getGlassTokens(isDark, colors, isHighContrast),
+    [isDark, colors, isHighContrast],
+  );
+  const styles = React.useMemo(() => createStyles(colors, fonts, glass), [colors, fonts, glass]);
+
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
@@ -41,6 +53,7 @@ export default function SignUpScreen() {
   const [parentOtpInput, setParentOtpInput] = useState('');
   const [generatedOtpCode, setGeneratedOtpCode] = useState<string | null>(null);
   const [showParentAuthModal, setShowParentAuthModal] = useState(false);
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
   const router = useRouter();
 
@@ -64,15 +77,15 @@ export default function SignUpScreen() {
             setVerificationStatus('verified');
             setIsListening(false);
             Alert.alert(
-              '✅ Parent Verified!',
-              'Your parent has approved your registration. You can now continue to face registration.',
+              'Parent verified',
+              'Your parent has approved your registration. You can now create your account.',
               [{ text: 'Great!' }]
             );
           } else if (data.status === 'expired') {
             setVerificationStatus('none');
             setIsListening(false);
             Alert.alert(
-              '⏰ Verification Expired',
+              'Verification expired',
               'The verification link has expired. Please send a new verification request.',
               [{ text: 'OK' }]
             );
@@ -142,19 +155,43 @@ export default function SignUpScreen() {
     return hasLowercase && hasUppercase && hasNumber && hasSpecial && isValidLength;
   };
 
+  // Check if email already exists in Firestore or Firebase Auth
+  const checkDuplicateEmail = async (emailAddress: string): Promise<boolean> => {
+    const emailLower = emailAddress.trim().toLowerCase();
+    try {
+      const q = query(collection(db, 'user'), where('emailLower', '==', emailLower));
+      const snap = await getDocs(q);
+      if (!snap.empty) return true;
+
+      const qExact = query(collection(db, 'user'), where('email', '==', emailAddress.trim()));
+      const snapExact = await getDocs(qExact);
+      if (!snapExact.empty) return true;
+    } catch (e) {
+      console.warn('Firestore duplicate email check warning:', e);
+    }
+
+    try {
+      const methods = await fetchSignInMethodsForEmail(auth, emailLower);
+      if (methods.length > 0) return true;
+    } catch {
+      // Email enumeration protection may throw; handled by createUserWithEmailAndPassword
+    }
+    return false;
+  };
+
   // Handle Send Verification button
   const handleSendVerification = async () => {
     try {
       // Validate all required fields first
-      if (!name || !email || !password || !confirmPassword || !dateOfBirth) {
+      if (!name.trim() || !email.trim() || !password || !confirmPassword || !dateOfBirth) {
         Alert.alert('Missing Information', 'Please fill all required fields before verifying parent email.');
         return;
       }
 
-      // Block under-5 users
+      // Block under-5 or invalid ages
       const userAge = calculateAge(dateOfBirth);
-      if (userAge < 5) {
-        Alert.alert('Age Restriction', 'Users must be at least 5 years old to sign up.');
+      if (isNaN(userAge) || userAge < 5 || userAge > 120) {
+        Alert.alert('Age Restriction', 'Users must be between 5 and 120 years old to sign up.');
         return;
       }
 
@@ -162,6 +199,13 @@ export default function SignUpScreen() {
       const gmailValidation = validateGmailAddress(email);
       if (!gmailValidation.valid) {
         Alert.alert('Invalid Email', gmailValidation.error || 'Please enter a valid Gmail address.');
+        return;
+      }
+
+      // Prevent duplicate account signup
+      const isDuplicate = await checkDuplicateEmail(email);
+      if (isDuplicate) {
+        Alert.alert('Account Already Exists', 'An account with this Gmail address is already registered. Please sign in instead.');
         return;
       }
 
@@ -180,8 +224,19 @@ export default function SignUpScreen() {
         return;
       }
 
-      if (!parentEmail) {
+      if (!parentEmail.trim()) {
         Alert.alert('Missing Info', 'Please enter your parent\'s email address.');
+        return;
+      }
+
+      const parentGmailValidation = validateGmailAddress(parentEmail);
+      if (!parentGmailValidation.valid) {
+        Alert.alert('Invalid Parent Email', 'Parent email must be a valid @gmail.com address.');
+        return;
+      }
+
+      if (parentEmail.trim().toLowerCase() === email.trim().toLowerCase()) {
+        Alert.alert('Invalid Parent Email', 'A child account cannot use its own email as the parent email.');
         return;
       }
 
@@ -267,17 +322,28 @@ export default function SignUpScreen() {
         return;
       }
 
-      // Check if user is too young (under 5)
+      // Check if user is too young (under 5) or invalid date
       const userAge = calculateAge(dateOfBirth);
-      if (userAge < 5) {
-        setErrorMessage('User must be at least 5 years old.');
+      if (isNaN(userAge) || userAge < 5 || userAge > 120) {
+        setErrorMessage('User must be between 5 and 120 years old.');
+        return;
+      }
+
+      // Prevent duplicate accounts before proceeding to face capture
+      const isDuplicate = await checkDuplicateEmail(email);
+      if (isDuplicate) {
+        setErrorMessage('An account with this email already exists. Please sign in instead.');
         return;
       }
 
       // Child-specific flow - require parent verification
       if (category === 'child' && PARENT_APPROVAL_ENABLED) {
-        if (!parentEmail) {
+        if (!parentEmail.trim()) {
           setErrorMessage('Children must provide a parent email address.');
+          return;
+        }
+        if (parentEmail.trim().toLowerCase() === email.trim().toLowerCase()) {
+          setErrorMessage('A child account cannot use its own email as the parent email.');
           return;
         }
 
@@ -287,8 +353,30 @@ export default function SignUpScreen() {
         }
       }
 
-      // Proceed to face capture
-      navigateToFaceCapture();
+      if (isSubmitting) return;
+      setIsSubmitting(true);
+
+      const result = await registrationService.registerAccount({
+        name,
+        email,
+        password,
+        dateOfBirth,
+        category,
+        parentEmail: category === 'child' ? parentEmail : '',
+        token: verificationToken || undefined,
+      });
+
+      Alert.alert(
+        'Account created',
+        `Welcome to VisionGuard.\n\nA verification email has been sent to:\n${result.email}\n\nPlease verify your email before signing in. Check your inbox and spam folder for the link.`,
+        [
+          {
+            text: 'OK, I will verify',
+            onPress: () => router.replace('/(auth)/Login'),
+          },
+        ],
+        { cancelable: false },
+      );
 
     } catch (error) {
       if (error instanceof Error) {
@@ -296,22 +384,9 @@ export default function SignUpScreen() {
       } else {
         setErrorMessage('An unexpected error occurred.');
       }
+    } finally {
+      setIsSubmitting(false);
     }
-  };
-
-  const navigateToFaceCapture = () => {
-    router.push({
-      pathname: '/face-capture',
-      params: {
-        name,
-        email,
-        password,
-        dateOfBirth,
-        category,
-        parentEmail: category === 'child' ? parentEmail : '',
-        token: verificationToken || ''
-      },
-    });
   };
 
 
@@ -322,7 +397,8 @@ export default function SignUpScreen() {
       behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
       keyboardVerticalOffset={80}
     >
-      <View style={{ flex: 1 }}>
+      <View style={{ flex: 1, backgroundColor: colors.background }}>
+        <AmbientBackdrop />
         <ScrollView
           contentContainerStyle={styles.scrollContainer}
           keyboardShouldPersistTaps="handled"
@@ -334,7 +410,7 @@ export default function SignUpScreen() {
               style={styles.backButton}
               onPress={() => router.replace('/(auth)/Login')}
             >
-              <Ionicons name="arrow-back" size={24} color="#2B383D" />
+              <Ionicons name="arrow-back" size={24} color={colors.text} />
               <Text style={styles.backText}>Back</Text>
             </TouchableOpacity>
 
@@ -342,32 +418,32 @@ export default function SignUpScreen() {
             <View style={styles.headerSection}>
               <View style={styles.logoContainer}>
                 <View style={styles.logoCircle}>
-                  <Ionicons name="person-add" size={40} color="#FAFAFA" />
+                  <Ionicons name="person-add" size={40} color={colors.textOnPrimary} />
                 </View>
               </View>
-              <Text style={styles.title}>Create Account</Text>
-              <Text style={styles.subtitle}>Join us and start your fitness journey</Text>
+              <Text style={styles.title}>Create account</Text>
+              <Text style={styles.subtitle}>Set up your VisionGuard eye health profile</Text>
             </View>
 
             {/* Form Section */}
             <View style={styles.formSection}>
               <View style={styles.inputContainer}>
-                <Ionicons name="person-outline" size={20} color="#2B383D" style={styles.inputIcon} />
+                <Ionicons name="person-outline" size={20} color={colors.textSecondary} style={styles.inputIcon} />
                 <TextInput
                   style={styles.input}
                   placeholder="Enter your full name"
-                  placeholderTextColor="#8A9BA8"
+                  placeholderTextColor={colors.textSecondary}
                   onChangeText={setName}
                   value={name}
                 />
               </View>
 
               <View style={styles.inputContainer}>
-                <Ionicons name="mail-outline" size={20} color="#2B383D" style={styles.inputIcon} />
+                <Ionicons name="mail-outline" size={20} color={colors.textSecondary} style={styles.inputIcon} />
                 <TextInput
                   style={styles.input}
                   placeholder="Enter your email"
-                  placeholderTextColor="#8A9BA8"
+                  placeholderTextColor={colors.textSecondary}
                   autoCapitalize="none"
                   keyboardType="email-address"
                   onChangeText={setEmail}
@@ -376,11 +452,11 @@ export default function SignUpScreen() {
               </View>
 
               <View style={styles.inputContainer}>
-                <Ionicons name="lock-closed-outline" size={20} color="#2B383D" style={styles.inputIcon} />
+                <Ionicons name="lock-closed-outline" size={20} color={colors.textSecondary} style={styles.inputIcon} />
                 <TextInput
                   style={styles.input}
                   placeholder="Create a password"
-                  placeholderTextColor="#8A9BA8"
+                  placeholderTextColor={colors.textSecondary}
                   secureTextEntry
                   onChangeText={(text) => {
                     setPassword(text);
@@ -394,29 +470,29 @@ export default function SignUpScreen() {
               {password.length > 0 && (
                 <View style={styles.passwordCriteriaContainer}>
                   <Text style={[styles.criteriaText, password.length >= 6 && password.length <= 15 ? styles.criteriaMet : styles.criteriaUnmet]}>
-                    <Ionicons name={password.length >= 6 && password.length <= 15 ? "checkmark-circle" : "close-circle"} size={14} /> 6-15 characters
+                    <Ionicons name={password.length >= 6 && password.length <= 15 ? 'checkmark-circle' : 'close-circle'} size={14} /> 6–15 characters
                   </Text>
                   <Text style={[styles.criteriaText, /[A-Z]/.test(password) ? styles.criteriaMet : styles.criteriaUnmet]}>
-                    <Ionicons name={/[A-Z]/.test(password) ? "checkmark-circle" : "close-circle"} size={14} /> 1 Uppercase
+                    <Ionicons name={/[A-Z]/.test(password) ? 'checkmark-circle' : 'close-circle'} size={14} /> 1 uppercase
                   </Text>
                   <Text style={[styles.criteriaText, /[a-z]/.test(password) ? styles.criteriaMet : styles.criteriaUnmet]}>
-                    <Ionicons name={/[a-z]/.test(password) ? "checkmark-circle" : "close-circle"} size={14} /> 1 Lowercase
+                    <Ionicons name={/[a-z]/.test(password) ? 'checkmark-circle' : 'close-circle'} size={14} /> 1 lowercase
                   </Text>
                   <Text style={[styles.criteriaText, /\d/.test(password) ? styles.criteriaMet : styles.criteriaUnmet]}>
-                    <Ionicons name={/\d/.test(password) ? "checkmark-circle" : "close-circle"} size={14} /> 1 Number
+                    <Ionicons name={/\d/.test(password) ? 'checkmark-circle' : 'close-circle'} size={14} /> 1 number
                   </Text>
                   <Text style={[styles.criteriaText, /[^A-Za-z0-9]/.test(password) ? styles.criteriaMet : styles.criteriaUnmet]}>
-                    <Ionicons name={/[^A-Za-z0-9]/.test(password) ? "checkmark-circle" : "close-circle"} size={14} /> 1 Special Character
+                    <Ionicons name={/[^A-Za-z0-9]/.test(password) ? 'checkmark-circle' : 'close-circle'} size={14} /> 1 special character
                   </Text>
                 </View>
               )}
 
               <View style={styles.inputContainer}>
-                <Ionicons name="shield-checkmark" size={20} color="#2B383D" style={styles.inputIcon} />
+                <Ionicons name="shield-checkmark" size={20} color={colors.textSecondary} style={styles.inputIcon} />
                 <TextInput
                   style={styles.input}
                   placeholder="Confirm password"
-                  placeholderTextColor="#8A9BA8"
+                  placeholderTextColor={colors.textSecondary}
                   secureTextEntry
                   onChangeText={(text) => {
                     setConfirmPassword(text);
@@ -428,7 +504,7 @@ export default function SignUpScreen() {
                   <Ionicons
                     name={password === confirmPassword ? "checkmark-circle" : "close-circle"}
                     size={20}
-                    color={password === confirmPassword ? "#4CAF50" : "#F44336"}
+                    color={password === confirmPassword ? colors.success : colors.error}
                     style={{ marginLeft: 8 }}
                   />
                 )}
@@ -446,10 +522,10 @@ export default function SignUpScreen() {
                 <View style={styles.ageDisplay}>
                   <Text style={styles.ageText}>Age: {calculateAge(dateOfBirth)} years</Text>
                   <Text style={styles.categoryText}>
-                    Category: {category === 'child' ? 'Child (Under 16)' : category === 'adult' ? 'Adult (16-40)' : 'Old (40+)'}
+                    Category: {category === 'child' ? 'Child (under 16)' : category === 'adult' ? 'Adult (16–40)' : 'Adult (40+)'}
                   </Text>
                   {calculateAge(dateOfBirth) < 5 && (
-                    <Text style={[styles.categoryText, { color: '#D32F2F' }]}>⚠️ Under 5 - Signup not allowed</Text>
+                    <Text style={[styles.categoryText, { color: colors.error }]}>Under 5 — signup not allowed</Text>
                   )}
                 </View>
               ) : null}
@@ -458,11 +534,11 @@ export default function SignUpScreen() {
               {category === 'child' && (
                 <>
                   <View style={styles.inputContainer}>
-                    <Ionicons name="people-outline" size={20} color="#2B383D" style={styles.inputIcon} />
+                    <Ionicons name="people-outline" size={20} color={colors.textSecondary} style={styles.inputIcon} />
                     <TextInput
                       style={styles.input}
                       placeholder="Parent's email address"
-                      placeholderTextColor="#8A9BA8"
+                      placeholderTextColor={colors.textSecondary}
                       keyboardType="email-address"
                       autoCapitalize="none"
                       onChangeText={(text) => {
@@ -489,27 +565,27 @@ export default function SignUpScreen() {
                     disabled={verificationStatus === 'sending' || verificationStatus === 'verified' || !parentEmail}
                   >
                     {verificationStatus === 'sending' && (
-                      <ActivityIndicator size="small" color="#FAFAFA" style={{ marginRight: 8 }} />
+                      <ActivityIndicator size="small" color={colors.textOnPrimary} style={{ marginRight: 8 }} />
                     )}
                     {verificationStatus === 'verified' && (
-                      <Ionicons name="checkmark-circle" size={20} color="#FAFAFA" style={{ marginRight: 8 }} />
+                      <Ionicons name="checkmark-circle" size={20} color={colors.textOnPrimary} style={{ marginRight: 8 }} />
                     )}
                     <Text style={styles.verificationButtonText}>
-                      {verificationStatus === 'none' && 'Send Verification'}
-                      {verificationStatus === 'sending' && 'Sending...'}
-                      {verificationStatus === 'pending' && 'Resend Code'}
-                      {verificationStatus === 'verified' && '✅ Parent Verified!'}
+                      {verificationStatus === 'none' && 'Send verification'}
+                      {verificationStatus === 'sending' && 'Sending…'}
+                      {verificationStatus === 'pending' && 'Resend code'}
+                      {verificationStatus === 'verified' && 'Parent verified'}
                     </Text>
                   </TouchableOpacity>
 
                   {/* Pending status — open the secure parent auth modal */}
                   {verificationStatus === 'pending' && (
                     <TouchableOpacity
-                      style={[styles.verificationButton, { backgroundColor: '#27AE60', marginTop: 8 }]}
+                      style={[styles.verificationButton, { backgroundColor: colors.success, marginTop: 8 }]}
                       onPress={() => setShowParentAuthModal(true)}
                     >
-                      <Ionicons name="shield-checkmark-outline" size={16} color="#fff" style={{ marginRight: 6 }} />
-                      <Text style={styles.verificationButtonText}>Open Parent Verification →</Text>
+                      <Ionicons name="shield-checkmark-outline" size={16} color={colors.textOnPrimary} style={{ marginRight: 6 }} />
+                      <Text style={styles.verificationButtonText}>Open parent verification →</Text>
                     </TouchableOpacity>
                   )}
                 </>
@@ -518,7 +594,7 @@ export default function SignUpScreen() {
               {/* Error Message Display */}
               {errorMessage && (
                 <View style={styles.errorContainer}>
-                  <Ionicons name="alert-circle" size={20} color="#F44336" />
+                  <Ionicons name="alert-circle" size={20} color={colors.error} />
                   <Text style={styles.errorText}>{errorMessage}</Text>
                 </View>
               )}
@@ -526,13 +602,21 @@ export default function SignUpScreen() {
               <TouchableOpacity
                 style={[
                   styles.primaryButton,
-                  (category === 'child' && verificationStatus !== 'verified') && styles.disabledButton
+                  ((category === 'child' && verificationStatus !== 'verified') || isSubmitting) &&
+                    styles.disabledButton,
                 ]}
                 onPress={handleSignUp}
-                disabled={category === 'child' && verificationStatus !== 'verified'}
+                disabled={(category === 'child' && verificationStatus !== 'verified') || isSubmitting}
               >
-                <Text style={styles.primaryButtonText}>Continue to Face Registration</Text>
-                <Ionicons name="arrow-forward" size={20} color="#FAFAFA" style={styles.buttonIcon} />
+                {isSubmitting ? (
+                  <ActivityIndicator size="small" color={colors.textOnPrimary} style={{ marginRight: 8 }} />
+                ) : null}
+                <Text style={styles.primaryButtonText}>
+                  {isSubmitting ? 'Creating account…' : 'Create account'}
+                </Text>
+                {!isSubmitting && (
+                  <Ionicons name="arrow-forward" size={20} color={colors.textOnPrimary} style={styles.buttonIcon} />
+                )}
               </TouchableOpacity>
             </View>
 
@@ -541,7 +625,7 @@ export default function SignUpScreen() {
               <View style={styles.loginContainer}>
                 <Text style={styles.loginText}>Already have an account? </Text>
                 <TouchableOpacity onPress={() => router.push('/Login')}>
-                  <Text style={styles.loginLink}>Sign In</Text>
+                  <Text style={styles.loginLink}>Sign in</Text>
                 </TouchableOpacity>
               </View>
             </View>
@@ -561,8 +645,8 @@ export default function SignUpScreen() {
           setShowParentAuthModal(false);
           setVerificationStatus('verified');
           Alert.alert(
-            '✅ Parent Verified!',
-            'Identity confirmed. You can now continue to face registration.',
+            'Parent verified',
+            'Identity confirmed. You can now create your account.',
             [{ text: 'Continue →' }]
           );
         }}
@@ -576,10 +660,15 @@ export default function SignUpScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+function createStyles(
+  colors: ReturnType<typeof useTheme>['colors'],
+  fonts: ReturnType<typeof useTheme>['fonts'],
+  glass: ReturnType<typeof getGlassTokens>,
+) {
+  return StyleSheet.create({
   scrollContainer: {
     flexGrow: 1,
-    backgroundColor: '#FAFAFA',
+    backgroundColor: colors.background,
     paddingBottom: height * 0.05,
   },
   container: {
@@ -602,8 +691,8 @@ const styles = StyleSheet.create({
     padding: 8,
   },
   backText: {
-    fontSize: 16,
-    color: '#2B383D',
+    fontSize: fonts.medium,
+    color: colors.text,
     marginLeft: 8,
     fontWeight: '500',
   },
@@ -614,25 +703,25 @@ const styles = StyleSheet.create({
     width: 85,
     height: 85,
     borderRadius: 42.5,
-    backgroundColor: '#2B383D',
+    backgroundColor: colors.primary,
     justifyContent: 'center',
     alignItems: 'center',
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 6 },
-    shadowOpacity: 0.2,
-    shadowRadius: 12,
+    shadowColor: glass.shadowColor,
+    shadowOffset: glass.shadowOffset,
+    shadowOpacity: glass.shadowOpacity,
+    shadowRadius: glass.shadowRadius,
     elevation: 8,
   },
   title: {
-    fontSize: 30,
+    fontSize: fonts.xxlarge,
     fontWeight: '700',
-    color: '#2B383D',
+    color: colors.text,
     textAlign: 'center',
     marginBottom: 8,
   },
   subtitle: {
-    fontSize: 16,
-    color: '#2B383D',
+    fontSize: fonts.medium,
+    color: colors.textSecondary,
     textAlign: 'center',
     lineHeight: 22,
     marginTop: 4,
@@ -641,34 +730,39 @@ const styles = StyleSheet.create({
   // Form Section
   formSection: {
     width: '100%',
+    backgroundColor: glass.fill,
+    borderRadius: 24,
+    borderWidth: 1,
+    borderColor: glass.border,
+    padding: 18,
   },
   inputContainer: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#FAFAFA',
-    borderRadius: 8,
-    borderWidth: 1.5,
-    borderColor: '#DADCE0',
+    backgroundColor: glass.fillStrong,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: glass.border,
     marginBottom: 18,
     paddingHorizontal: 16,
     paddingVertical: 4,
+    minHeight: 52,
   },
   inputIcon: {
     marginRight: 12,
-    color: '#2B383D',
   },
   input: {
     flex: 1,
     height: 52,
-    fontSize: 16,
-    color: '#2B383D',
+    fontSize: fonts.medium,
+    color: colors.text,
     fontWeight: '400',
   },
   selectorContainer: {
-    backgroundColor: '#FAFAFA',
-    borderRadius: 8,
-    borderWidth: 1.5,
-    borderColor: '#DADCE0',
+    backgroundColor: glass.fillStrong,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: glass.border,
     marginBottom: 18,
     paddingHorizontal: 16,
     paddingVertical: 8,
@@ -679,8 +773,8 @@ const styles = StyleSheet.create({
     marginBottom: 8,
   },
   selectorLabel: {
-    fontSize: 16,
-    color: '#2B383D',
+    fontSize: fonts.medium,
+    color: colors.text,
     marginLeft: 12,
     fontWeight: '500',
   },
@@ -690,52 +784,54 @@ const styles = StyleSheet.create({
   },
   picker: {
     width: '100%',
-    color: '#2B383D',
+    color: colors.text,
   },
   primaryButton: {
     flexDirection: 'row',
     justifyContent: 'center',
     alignItems: 'center',
-    backgroundColor: '#2B383D',
-    borderRadius: 24,
+    backgroundColor: colors.primary,
+    borderRadius: 999,
     paddingVertical: 16,
     marginTop: 24,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 3 },
-    shadowOpacity: 0.2,
-    shadowRadius: 8,
+    minHeight: 52,
+    shadowColor: glass.shadowColor,
+    shadowOffset: glass.shadowOffset,
+    shadowOpacity: glass.shadowOpacity,
+    shadowRadius: glass.shadowRadius,
     elevation: 6,
   },
   disabledButton: {
-    backgroundColor: '#9E9E9E',
+    backgroundColor: colors.border,
     opacity: 0.6,
   },
   verificationButton: {
     flexDirection: 'row',
     justifyContent: 'center',
     alignItems: 'center',
-    backgroundColor: '#1976D2',
-    borderRadius: 12,
+    backgroundColor: colors.info,
+    borderRadius: 14,
     paddingVertical: 14,
     marginBottom: 16,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.15,
-    shadowRadius: 4,
+    minHeight: 48,
+    shadowColor: glass.shadowColor,
+    shadowOffset: glass.shadowOffset,
+    shadowOpacity: glass.shadowOpacity,
+    shadowRadius: glass.shadowRadius,
     elevation: 4,
   },
   verifiedButton: {
-    backgroundColor: '#4CAF50',
+    backgroundColor: colors.success,
   },
   verificationButtonText: {
-    color: '#FAFAFA',
-    fontSize: 15,
+    color: colors.textOnPrimary,
+    fontSize: fonts.small,
     fontWeight: '600',
   },
   primaryButtonText: {
-    color: '#FAFAFA',
-    fontSize: 16,
-    fontWeight: '600',
+    color: colors.textOnPrimary,
+    fontSize: fonts.medium,
+    fontWeight: '700',
     marginRight: 8,
   },
   buttonIcon: {
@@ -753,33 +849,33 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   loginText: {
-    fontSize: 14,
-    color: '#2B383D',
+    fontSize: fonts.small,
+    color: colors.textSecondary,
   },
   loginLink: {
-    fontSize: 14,
-    color: '#2B383D',
-    fontWeight: '500',
+    fontSize: fonts.small,
+    color: colors.primary,
+    fontWeight: '700',
   },
 
   // Age Display
   ageDisplay: {
-    backgroundColor: '#E8F5E8',
-    borderRadius: 8,
+    backgroundColor: colors.successSoft,
+    borderRadius: 12,
     padding: 12,
     marginBottom: 18,
     borderLeftWidth: 4,
-    borderLeftColor: '#4CAF50',
+    borderLeftColor: colors.success,
   },
   ageText: {
-    fontSize: 16,
-    color: '#2B383D',
+    fontSize: fonts.medium,
+    color: colors.text,
     fontWeight: '600',
     marginBottom: 4,
   },
   categoryText: {
-    fontSize: 14,
-    color: '#4CAF50',
+    fontSize: fonts.small,
+    color: colors.success,
     fontWeight: '500',
   },
   passwordCriteriaContainer: {
@@ -790,30 +886,34 @@ const styles = StyleSheet.create({
     paddingHorizontal: 4,
   },
   criteriaText: {
-    fontSize: 12,
+    fontSize: fonts.xsmall,
     marginRight: 12,
     marginBottom: 4,
   },
   criteriaMet: {
-    color: '#4CAF50',
+    color: colors.success,
   },
   criteriaUnmet: {
-    color: '#8A9BA8',
+    color: colors.textSecondary,
   },
   errorContainer: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#FFEBEE',
+    backgroundColor: colors.errorSoft,
     padding: 12,
-    borderRadius: 8,
+    borderRadius: 12,
     marginTop: 8,
     marginBottom: 16,
+    borderWidth: 1,
+    borderColor: colors.error,
   },
   errorText: {
-    color: '#F44336',
-    fontSize: 14,
+    color: colors.error,
+    fontSize: fonts.small,
     marginLeft: 8,
     flex: 1,
     fontWeight: '500',
+    lineHeight: 18,
   },
-});
+  });
+}

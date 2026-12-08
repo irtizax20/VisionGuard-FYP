@@ -109,7 +109,7 @@ export const WeeklyScreenTimeSummary: React.FC<{
   return (
     <View style={styles.card}>
       <View style={styles.cardHeader}>
-        <Text style={styles.cardTitle}>Weekly Summary</Text>
+        <Text style={styles.cardTitle}>Weekly summary</Text>
         <TouchableOpacity onPress={refresh} style={styles.refreshButton}>
           <Ionicons name="refresh-outline" size={20} color="#007AFF" />
         </TouchableOpacity>
@@ -191,7 +191,7 @@ export const ScreenTimePermissionCard: React.FC = () => {
   return (
     <View style={[styles.card, styles.permissionCard]}>
       <Ionicons name="shield-checkmark-outline" size={48} color="#007AFF" />
-      <Text style={styles.permissionTitle}>Enable Screen Time Tracking</Text>
+      <Text style={styles.permissionTitle}>Enable screen time tracking</Text>
       <Text style={styles.permissionDescription}>
         Grant usage access permission to track your daily screen time and app usage
       </Text>
@@ -206,7 +206,7 @@ export const ScreenTimePermissionCard: React.FC = () => {
         ) : (
           <>
             <Ionicons name="settings-outline" size={20} color="#FFFFFF" />
-            <Text style={styles.permissionButtonText}>Open Settings</Text>
+            <Text style={styles.permissionButtonText}>Open settings</Text>
           </>
         )}
       </TouchableOpacity>
@@ -230,7 +230,7 @@ export const AppUsageList: React.FC<{
 
   return (
     <View style={styles.card}>
-      <Text style={styles.cardTitle}>Top Apps</Text>
+      <Text style={styles.cardTitle}>Top apps</Text>
 
       {appsToShow.map((app, index) => {
         const appName = ScreenTimeService.getAppName(app.packageName);

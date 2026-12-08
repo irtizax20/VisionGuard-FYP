@@ -7,7 +7,7 @@
 
 import { Ionicons } from '@expo/vector-icons';
 import Constants from 'expo-constants';
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
     ActivityIndicator,
     Alert,
@@ -21,6 +21,8 @@ import {
     View,
 } from 'react-native';
 import { verifyParentOTP } from '../utils/ParentApproval';
+import { getGlassTokens } from '../constants/glass';
+import { useTheme } from '../hooks/useTheme';
 
 interface ParentAuthModalProps {
   visible: boolean;
@@ -42,6 +44,160 @@ export default function ParentAuthModal({
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
+
+  const { colors, fonts, isDark, isHighContrast } = useTheme();
+  const glass = useMemo(
+    () => getGlassTokens(isDark, colors, isHighContrast),
+    [isDark, colors, isHighContrast],
+  );
+
+  const styles = useMemo(
+    () =>
+      StyleSheet.create({
+        overlay: {
+          flex: 1,
+          backgroundColor: 'rgba(0,0,0,0.75)',
+          justifyContent: 'center',
+          alignItems: 'center',
+          paddingHorizontal: 20,
+        },
+        cardWrapper: {
+          width: '100%',
+          maxWidth: 420,
+        },
+        card: {
+          padding: 28,
+          backgroundColor: glass.fillStrong,
+          borderRadius: 24,
+          borderWidth: 1,
+          borderColor: glass.border,
+          shadowColor: glass.shadowColor,
+          shadowOffset: glass.shadowOffset,
+          shadowOpacity: glass.shadowOpacity,
+          shadowRadius: glass.shadowRadius,
+          elevation: 12,
+        },
+        iconRow: {
+          alignItems: 'center',
+          marginBottom: 14,
+        },
+        iconCircle: {
+          width: 72,
+          height: 72,
+          borderRadius: 36,
+          backgroundColor: colors.successSoft,
+          justifyContent: 'center',
+          alignItems: 'center',
+          borderWidth: 1,
+          borderColor: glass.border,
+        },
+        title: {
+          fontSize: fonts.xlarge,
+          fontWeight: '700',
+          color: colors.text,
+          textAlign: 'center',
+          marginBottom: 8,
+        },
+        subtitle: {
+          fontSize: fonts.small,
+          color: colors.textSecondary,
+          textAlign: 'center',
+          lineHeight: 20,
+          marginBottom: 20,
+        },
+        emailRow: {
+          flexDirection: 'row',
+          alignItems: 'center',
+          backgroundColor: glass.fillStrong,
+          borderRadius: 12,
+          padding: 12,
+          marginBottom: 18,
+          gap: 8,
+          borderWidth: 1,
+          borderColor: glass.border,
+        },
+        emailText: {
+          flex: 1,
+          fontSize: fonts.small,
+          color: colors.text,
+          fontWeight: '600',
+        },
+        emailBadge: {
+          backgroundColor: colors.success,
+          borderRadius: 999,
+          paddingHorizontal: 10,
+          paddingVertical: 3,
+        },
+        emailBadgeText: {
+          color: colors.textOnPrimary,
+          fontSize: fonts.xsmall,
+          fontWeight: '700',
+        },
+        inputLabel: {
+          fontSize: fonts.small,
+          fontWeight: '600',
+          color: colors.text,
+          marginBottom: 6,
+        },
+        inputRow: {
+          flexDirection: 'row',
+          alignItems: 'center',
+          backgroundColor: glass.fillStrong,
+          borderRadius: 14,
+          borderWidth: 1,
+          borderColor: glass.border,
+          marginBottom: 12,
+          paddingHorizontal: 14,
+          minHeight: 52,
+        },
+        input: {
+          flex: 1,
+          paddingVertical: 14,
+          fontSize: fonts.medium,
+          color: colors.text,
+        },
+        eyeButton: {
+          padding: 10,
+          minWidth: 44,
+          alignItems: 'center',
+        },
+        securityNote: {
+          fontSize: fonts.xsmall,
+          color: colors.textSecondary,
+          marginBottom: 20,
+          textAlign: 'center',
+          lineHeight: 18,
+        },
+        verifyButton: {
+          backgroundColor: colors.success,
+          borderRadius: 999,
+          flexDirection: 'row',
+          alignItems: 'center',
+          justifyContent: 'center',
+          gap: 8,
+          paddingVertical: 16,
+          marginBottom: 10,
+          minHeight: 52,
+          elevation: 3,
+        },
+        verifyText: {
+          color: colors.textOnPrimary,
+          fontSize: fonts.medium,
+          fontWeight: '700',
+        },
+        cancelButton: {
+          paddingVertical: 12,
+          minHeight: 44,
+          justifyContent: 'center',
+          alignItems: 'center',
+        },
+        cancelText: {
+          color: colors.textSecondary,
+          fontSize: fonts.small,
+        },
+      }),
+    [colors, fonts, glass],
+  );
 
   const handleVerify = async () => {
     if (!password.trim()) {
@@ -73,13 +229,13 @@ export default function ParentAuthModal({
       if (!response.ok || data.error) {
         const errMsg = data.error?.message || 'Invalid password';
         if (errMsg === 'EMAIL_NOT_FOUND') {
-          Alert.alert('❌ Error', 'No parent account found with this email. Please register the parent account first.');
+          Alert.alert('Error', 'No parent account found with this email. Please register the parent account first.');
         } else if (errMsg === 'INVALID_PASSWORD' || errMsg.startsWith('INVALID_LOGIN_CREDENTIALS')) {
-          Alert.alert('❌ Wrong Password', 'The password you entered is incorrect. Please try again.');
+          Alert.alert('Wrong password', 'The password you entered is incorrect. Please try again.');
         } else if (errMsg === 'TOO_MANY_ATTEMPTS_TRY_LATER') {
-          Alert.alert('⚠️ Too Many Attempts', 'Too many failed attempts. Please wait a few minutes and try again.');
+          Alert.alert('Too many attempts', 'Too many failed attempts. Please wait a few minutes and try again.');
         } else {
-          Alert.alert('❌ Verification Failed', errMsg);
+          Alert.alert('Verification failed', errMsg);
         }
         setLoading(false);
         return;
@@ -89,7 +245,7 @@ export default function ParentAuthModal({
       const result = await verifyParentOTP(verificationToken, otp);
 
       if (!result.ok) {
-        Alert.alert('❌ Approval Error', result.message || 'Failed to approve registration.');
+        Alert.alert('Approval error', result.message || 'Failed to approve registration.');
         setLoading(false);
         return;
       }
@@ -118,18 +274,18 @@ export default function ParentAuthModal({
             {/* Header */}
             <View style={styles.iconRow}>
               <View style={styles.iconCircle}>
-                <Ionicons name="shield-checkmark" size={36} color="#27AE60" />
+                <Ionicons name="shield-checkmark" size={36} color={colors.success} />
               </View>
             </View>
 
-            <Text style={styles.title}>Parent Verification</Text>
+            <Text style={styles.title}>Parent verification</Text>
             <Text style={styles.subtitle}>
               To register this child account, a parent must confirm their identity.
             </Text>
 
             {/* Parent email — read only */}
             <View style={styles.emailRow}>
-              <Ionicons name="person-circle-outline" size={20} color="#555" />
+              <Ionicons name="person-circle-outline" size={20} color={colors.textSecondary} />
               <Text style={styles.emailText}>{parentEmail}</Text>
               <View style={styles.emailBadge}>
                 <Text style={styles.emailBadgeText}>Parent</Text>
@@ -137,12 +293,12 @@ export default function ParentAuthModal({
             </View>
 
             {/* Password input */}
-            <Text style={styles.inputLabel}>Parent Account Password</Text>
+            <Text style={styles.inputLabel}>Parent account password</Text>
             <View style={styles.inputRow}>
               <TextInput
                 style={styles.input}
                 placeholder="Enter parent password"
-                placeholderTextColor="#999"
+                placeholderTextColor={colors.textSecondary}
                 secureTextEntry={!showPassword}
                 value={password}
                 onChangeText={setPassword}
@@ -152,17 +308,18 @@ export default function ParentAuthModal({
               <TouchableOpacity
                 onPress={() => setShowPassword(v => !v)}
                 style={styles.eyeButton}
+                accessibilityLabel={showPassword ? 'Hide password' : 'Show password'}
               >
                 <Ionicons
                   name={showPassword ? 'eye-off-outline' : 'eye-outline'}
                   size={22}
-                  color="#555"
+                  color={colors.textSecondary}
                 />
               </TouchableOpacity>
             </View>
 
             <Text style={styles.securityNote}>
-              🔒 Your password is verified directly with Firebase and is never stored.
+              Your password is verified directly with Firebase and is never stored.
             </Text>
 
             {/* Buttons */}
@@ -172,11 +329,11 @@ export default function ParentAuthModal({
               disabled={loading}
             >
               {loading ? (
-                <ActivityIndicator color="#fff" />
+                <ActivityIndicator color={colors.textOnPrimary} />
               ) : (
                 <>
-                  <Ionicons name="checkmark-circle" size={20} color="#fff" />
-                  <Text style={styles.verifyText}>Verify & Approve</Text>
+                  <Ionicons name="checkmark-circle" size={20} color={colors.textOnPrimary} />
+                  <Text style={styles.verifyText}>Verify and approve</Text>
                 </>
               )}
             </TouchableOpacity>
@@ -197,135 +354,3 @@ export default function ParentAuthModal({
     </Modal>
   );
 }
-
-const styles = StyleSheet.create({
-  overlay: {
-    flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.75)',
-    justifyContent: 'center',
-    alignItems: 'center',
-    paddingHorizontal: 20,
-  },
-  cardWrapper: {
-    width: '100%',
-    maxWidth: 420,
-  },
-  card: {
-    backgroundColor: '#fff',
-    borderRadius: 20,
-    padding: 28,
-    elevation: 12,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 6 },
-    shadowOpacity: 0.35,
-    shadowRadius: 10,
-  },
-  iconRow: {
-    alignItems: 'center',
-    marginBottom: 14,
-  },
-  iconCircle: {
-    width: 72,
-    height: 72,
-    borderRadius: 36,
-    backgroundColor: '#D4EDDA',
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  title: {
-    fontSize: 22,
-    fontWeight: 'bold',
-    color: '#1A1A2E',
-    textAlign: 'center',
-    marginBottom: 8,
-  },
-  subtitle: {
-    fontSize: 14,
-    color: '#555',
-    textAlign: 'center',
-    lineHeight: 20,
-    marginBottom: 20,
-  },
-  emailRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: '#F0F4F8',
-    borderRadius: 10,
-    padding: 12,
-    marginBottom: 18,
-    gap: 8,
-  },
-  emailText: {
-    flex: 1,
-    fontSize: 14,
-    color: '#333',
-    fontWeight: '600',
-  },
-  emailBadge: {
-    backgroundColor: '#27AE60',
-    borderRadius: 6,
-    paddingHorizontal: 8,
-    paddingVertical: 2,
-  },
-  emailBadgeText: {
-    color: '#fff',
-    fontSize: 11,
-    fontWeight: 'bold',
-  },
-  inputLabel: {
-    fontSize: 13,
-    fontWeight: '600',
-    color: '#333',
-    marginBottom: 6,
-  },
-  inputRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: '#F8F9FA',
-    borderRadius: 10,
-    borderWidth: 1.5,
-    borderColor: '#DEE2E6',
-    marginBottom: 12,
-    paddingHorizontal: 14,
-  },
-  input: {
-    flex: 1,
-    paddingVertical: 14,
-    fontSize: 16,
-    color: '#1A1A2E',
-  },
-  eyeButton: {
-    padding: 6,
-  },
-  securityNote: {
-    fontSize: 12,
-    color: '#6C757D',
-    marginBottom: 20,
-    textAlign: 'center',
-    lineHeight: 18,
-  },
-  verifyButton: {
-    backgroundColor: '#27AE60',
-    borderRadius: 12,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 8,
-    paddingVertical: 16,
-    marginBottom: 10,
-    elevation: 3,
-  },
-  verifyText: {
-    color: '#fff',
-    fontSize: 16,
-    fontWeight: 'bold',
-  },
-  cancelButton: {
-    paddingVertical: 12,
-    alignItems: 'center',
-  },
-  cancelText: {
-    color: '#6C757D',
-    fontSize: 15,
-  },
-});

@@ -6,6 +6,8 @@ import { ActivityIndicator, ScrollView, StyleSheet, Text, TouchableOpacity, View
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { auth, db } from '../firebase/firebaseConfig';
 import { useTheme } from '../hooks/useTheme';
+import { AmbientBackdrop } from '../components/glass';
+import { getGlassTokens } from '../constants/glass';
 
 interface WeekData {
   averageSeconds?: number;
@@ -65,12 +67,14 @@ interface AnalyticsData {
 }
 
 export default function Analytics() {
-  const { colors, fonts, spacing, borderRadius } = useTheme();
+  const { colors, fonts, spacing, borderRadius, isDark, isHighContrast } = useTheme();
   const [loading, setLoading] = useState(true);
   const [analyticsData, setAnalyticsData] = useState<AnalyticsData | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  const styles = React.useMemo(() => StyleSheet.create({
+  const styles = React.useMemo(() => {
+    const glass = getGlassTokens(isDark, colors, isHighContrast);
+    return StyleSheet.create({
     container: {
       flex: 1,
       backgroundColor: colors.background,
@@ -80,9 +84,9 @@ export default function Analytics() {
       alignItems: 'center',
       paddingHorizontal: spacing.md,
       paddingVertical: spacing.lg,
-      backgroundColor: colors.card,
+      backgroundColor: glass.fillStrong,
       borderBottomWidth: 1,
-      borderBottomColor: colors.border,
+      borderBottomColor: glass.border,
     },
     backButton: {
       padding: spacing.sm,
@@ -108,24 +112,26 @@ export default function Analytics() {
       marginTop: spacing.lg,
     },
     card: {
-      backgroundColor: colors.card,
+      backgroundColor: glass.fill,
       borderRadius: borderRadius.lg,
       padding: spacing.lg,
       marginBottom: spacing.md,
-      shadowColor: colors.shadow,
-      shadowOffset: { width: 0, height: 2 },
-      shadowOpacity: 0.1,
-      shadowRadius: 4,
+      shadowColor: glass.shadowColor,
+      shadowOffset: glass.shadowOffset,
+      shadowOpacity: glass.shadowOpacity,
+      shadowRadius: glass.shadowRadius,
       elevation: 3,
       borderWidth: 1,
-      borderColor: colors.border,
+      borderColor: glass.border,
     },
     weekCard: {
-      backgroundColor: colors.card,
+      backgroundColor: glass.fill,
       borderRadius: borderRadius.md,
       padding: spacing.md,
       marginBottom: spacing.sm,
       borderLeftWidth: 4,
+      borderWidth: 1,
+      borderColor: glass.border,
     },
     weekHeader: {
       flexDirection: 'row',
@@ -196,7 +202,8 @@ export default function Analytics() {
       color: colors.error,
       textAlign: 'center',
     },
-  }), [colors, fonts, spacing, borderRadius]);
+  });
+  }, [colors, fonts, spacing, borderRadius, isDark, isHighContrast]);
 
   useEffect(() => {
     fetchAnalyticsData();
@@ -209,7 +216,7 @@ export default function Analytics() {
 
       const user = auth.currentUser;
       if (!user) {
-        setError('Please login to view analytics');
+        setError('Please log in to view analytics');
         return;
       }
 
@@ -288,7 +295,7 @@ export default function Analytics() {
           <Text style={styles.weekValue}>{weekData.averageBlinks || 0} blinks</Text>
         </View>
         <Text style={styles.weekSubtext}>
-          Avg Distance: {formatDistance(weekData.averageDistance)}
+          Avg distance: {formatDistance(weekData.averageDistance)}
         </Text>
         {weekData.weekStartDate && (
           <Text style={styles.weekSubtext}>
@@ -304,7 +311,7 @@ export default function Analytics() {
     
     return (
       <View style={styles.card}>
-        <Text style={styles.currentWeekTitle}>Current Week (Week 4) - Daily Breakdown</Text>
+        <Text style={styles.currentWeekTitle}>This week — daily breakdown</Text>
         {days.map(day => {
           const dayData = week4Data[day];
           if (!dayData) return null;
@@ -330,7 +337,7 @@ export default function Analytics() {
       <SafeAreaView style={styles.container}>
         <View style={styles.loadingContainer}>
           <ActivityIndicator size="large" color={colors.primary} />
-          <Text style={[styles.weekSubtext, { marginTop: spacing.md }]}>Loading analytics...</Text>
+          <Text style={[styles.weekSubtext, { marginTop: spacing.md }]}>Loading analytics…</Text>
         </View>
       </SafeAreaView>
     );
@@ -355,17 +362,18 @@ export default function Analytics() {
 
   return (
     <SafeAreaView style={styles.container}>
+      <AmbientBackdrop />
       {/* Header */}
       <View style={styles.header}>
         <TouchableOpacity onPress={() => router.back()} style={styles.backButton}>
           <Ionicons name="arrow-back" size={24} color={colors.text} />
         </TouchableOpacity>
-        <Text style={styles.headerTitle}>Detailed Analytics</Text>
+        <Text style={styles.headerTitle}>Detailed analytics</Text>
       </View>
 
       <ScrollView style={styles.scrollView} contentContainerStyle={styles.contentContainer}>
         {/* Screen Time Section */}
-        <Text style={styles.sectionTitle}>📱 Screen Time Analytics</Text>
+        <Text style={styles.sectionTitle}>Screen time analytics</Text>
         
         {analyticsData?.screenTime.week3.averageSeconds ? (
           renderWeekCard(3, analyticsData.screenTime.week3, 'screenTime')
@@ -385,7 +393,7 @@ export default function Analytics() {
         )}
 
         {/* Blinks Section */}
-        <Text style={styles.sectionTitle}>👁️ Blink Analytics</Text>
+        <Text style={styles.sectionTitle}>Blink analytics</Text>
         
         {analyticsData?.blinks.week3.averageBlinks ? (
           renderBlinkWeekCard(3, analyticsData.blinks.week3)
@@ -406,7 +414,7 @@ export default function Analytics() {
 
         {!analyticsData && (
           <View style={styles.emptyState}>
-            <Text style={styles.emptyText}>No analytics data available yet</Text>
+            <Text style={styles.emptyText}>No analytics data yet</Text>
           </View>
         )}
       </ScrollView>

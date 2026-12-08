@@ -97,12 +97,12 @@ Component Stack: ${this.state.errorInfo.componentStack}
             <View style={styles.buttonContainer}>
               <TouchableOpacity style={styles.primaryButton} onPress={this.handleRestart}>
                 <Ionicons name="refresh" size={20} color="#FFFFFF" style={styles.buttonIcon} />
-                <Text style={styles.primaryButtonText}>Try Again</Text>
+                <Text style={styles.primaryButtonText}>Try again</Text>
               </TouchableOpacity>
 
               <TouchableOpacity style={styles.secondaryButton} onPress={this.handleCopyError}>
                 <Ionicons name="copy-outline" size={20} color="#2B383D" style={styles.buttonIcon} />
-                <Text style={styles.secondaryButtonText}>Copy Error Details</Text>
+                <Text style={styles.secondaryButtonText}>Copy error details</Text>
               </TouchableOpacity>
             </View>
 

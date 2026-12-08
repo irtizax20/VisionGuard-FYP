@@ -91,12 +91,15 @@ export default function FaceVerificationScreen() {
             // Check if old format (has width/height instead of embedding)
             if (faceHash) {
               try {
-                const faceData = JSON.parse(faceHash);
-                
+                const { isEncryptedV2, decryptFaceData } = await import('../../utils/secureEncryption');
+                const plainFaceHash = isEncryptedV2(faceHash)
+                  ? await decryptFaceData(faceHash, auth.currentUser.uid)
+                  : faceHash;
+                const faceData = JSON.parse(plainFaceHash);
+
                 // Old format detection: has width/height but no embedding
                 if (faceData.width && faceData.height && !faceData.embedding) {
-                  console.log('⚠️ Old face format detected - forcing re-registration');
-                  // Clear old data - user will re-register
+                  console.log('Old face format detected - forcing re-registration');
                   setStoredFaceHash(null);
                   Alert.alert(
                     'Face Re-registration Required',
@@ -104,12 +107,10 @@ export default function FaceVerificationScreen() {
                     [{ text: 'OK' }]
                   );
                 } else {
-                  // New format - proceed normally
-                  setStoredFaceHash(faceHash);
+                  setStoredFaceHash(plainFaceHash);
                 }
               } catch (parseError) {
-                // Invalid data - force re-registration
-                console.warn('⚠️ Invalid face data - forcing re-registration');
+                console.warn('Invalid or undecryptable face data - forcing re-registration');
                 setStoredFaceHash(null);
               }
             }
@@ -232,7 +233,7 @@ export default function FaceVerificationScreen() {
             validationError.message || 'Could not validate face. Please try again.',
             [
               {
-                text: 'Try Again',
+                text: 'Try again',
                 onPress: () => {
                   setCameraActive(true);
                 }
@@ -267,7 +268,7 @@ export default function FaceVerificationScreen() {
             `This face is already registered to another account.\n\nSimilarity: ${(duplicateCheck.similarity! * 100).toFixed(1)}%\n\nOnly one account per person is allowed. Please login with your existing account or use a different face.`,
             [
               {
-                text: 'Go to Login',
+                text: 'Go to log in',
                 onPress: async () => {
                   try {
                     await signOut(auth);
@@ -299,10 +300,17 @@ export default function FaceVerificationScreen() {
           cameraRef.current = null;
         }
 
-        // Store face data in Firestore
+        // Store encrypted face data in Firestore
         const faceDataString = JSON.stringify(faceData);
+        let encryptedFaceHash = faceDataString;
+        try {
+          const { encryptFaceData } = await import('../../utils/secureEncryption');
+          encryptedFaceHash = await encryptFaceData(faceDataString, auth.currentUser.uid);
+        } catch (encErr) {
+          console.warn('Encryption fallback during face registration:', encErr);
+        }
         const userRef = doc(db, 'user', auth.currentUser.uid);
-        await updateDoc(userRef, { faceHash: faceDataString });
+        await updateDoc(userRef, { faceHash: encryptedFaceHash });
 
         setStoredFaceHash(faceDataString);
 
@@ -369,13 +377,13 @@ export default function FaceVerificationScreen() {
         error.message || 'Face registration failed. Please try again.',
         [
           {
-            text: 'Try Again',
+            text: 'Try again',
             onPress: () => {
               setCameraActive(true);
             }
           },
           {
-            text: 'Logout',
+            text: 'Log out',
             style: 'cancel',
             onPress: async () => {
               try {
@@ -477,13 +485,13 @@ export default function FaceVerificationScreen() {
             verificationResult.message + `\n\nSimilarity: ${(verificationResult.similarity * 100).toFixed(1)}%`,
             [
               {
-                text: 'Try Again',
+                text: 'Try again',
                 onPress: () => {
                   setCameraActive(true);
                 }
               },
               {
-                text: 'Logout',
+                text: 'Log out',
                 style: 'cancel',
                 onPress: async () => {
                   try {
@@ -520,7 +528,7 @@ export default function FaceVerificationScreen() {
       }
 
       Alert.alert(
-        'Verification Failed',
+        'Verification failed',
         'Face verification failed. Redirecting to login.',
         [
           {
@@ -549,7 +557,7 @@ export default function FaceVerificationScreen() {
         <Ionicons name="camera-outline" size={80} color="#999" style={{ marginBottom: 20 }} />
         <Text style={styles.permissionText}>Camera permission is required for face verification</Text>
         <TouchableOpacity style={styles.permissionButton} onPress={handlePermissionRequest}>
-          <Text style={styles.permissionButtonText}>Allow Camera</Text>
+          <Text style={styles.permissionButtonText}>Allow camera</Text>
         </TouchableOpacity>
         <Text style={[styles.permissionText, { fontSize: 14, marginTop: 20, opacity: 0.7 }]}>
           Denying permission will redirect you to login
@@ -572,7 +580,7 @@ export default function FaceVerificationScreen() {
           <View style={styles.overlay}>
             <View style={styles.headerContainer}>
               <Ionicons name={storedFaceHash ? "shield-checkmark" : "scan-outline"} size={50} color="#fff" />
-              <Text style={styles.titleText}>{storedFaceHash ? 'Face Verification' : 'Face Verification Setup'}</Text>
+              <Text style={styles.titleText}>{storedFaceHash ? 'Face verification' : 'Face verification setup'}</Text>
               <Text style={styles.instructionText}>
                 {storedFaceHash ? 'Position your face and tap to verify' : 'Position your face to verify your identity'}
               </Text>
@@ -589,7 +597,7 @@ export default function FaceVerificationScreen() {
             <Ionicons name="scan" size={32} color="#fff" />
           )}
           <Text style={styles.buttonText}>
-            {verifying ? 'Verifying...' : registering ? 'Verifying Face...' : storedFaceHash ? 'Verify Face' : 'Start Verification'}
+            {verifying ? 'Verifying…' : registering ? 'Verifying face…' : storedFaceHash ? 'Verify face' : 'Start verification'}
           </Text>
         </TouchableOpacity>
 
@@ -650,9 +658,11 @@ const styles = StyleSheet.create({
   },
   headerContainer: {
     alignItems: 'center',
-    backgroundColor: 'rgba(0,0,0,0.7)',
+    backgroundColor: 'rgba(11, 27, 43, 0.56)',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.22)',
     padding: 20,
-    borderRadius: 15,
+    borderRadius: 22,
   },
   titleText: {
     color: '#fff',

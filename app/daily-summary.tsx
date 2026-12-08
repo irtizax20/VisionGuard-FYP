@@ -12,12 +12,15 @@ import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
 import { useTheme } from '../hooks/useTheme';
 import DailySummaryService, { DailyEyeHealthMetrics } from '../services/DailySummaryService';
+import { AmbientBackdrop } from '../components/glass';
+import { getGlassTokens } from '../constants/glass';
 
 const { width } = Dimensions.get('window');
 
 export default function DailySummaryScreen() {
   const router = useRouter();
-  const { colors, fonts, spacing, borderRadius } = useTheme();
+  const { colors, fonts, spacing, borderRadius, isDark, isHighContrast } = useTheme();
+  const glass = getGlassTokens(isDark, colors, isHighContrast);
   
   const screenTime = 0; // Placeholder
   const [metrics, setMetrics] = useState<DailyEyeHealthMetrics | null>(null);
@@ -36,20 +39,19 @@ export default function DailySummaryScreen() {
       setMetrics(dailyMetrics);
     } catch (error) {
       console.error('❌ Error loading daily metrics:', error);
-      // Fallback metrics using current screen time
+      // No fabricated score: without measured samples the honest answer is that
+      // there is nothing to report yet.
       setMetrics({
         date: new Date().toDateString(),
         screenTime: screenTime,
-        estimatedBlinks: Math.floor(screenTime / 3) || 100,
-        breaksTaken: Math.floor(screenTime / 1800) || 0,
-        eyeStrainEvents: Math.floor(screenTime / 3600) || 0,
-        averageScreenDistance: 45,
-        healthScore: Math.max(0, Math.min(100, 100 - Math.floor(screenTime / 120))),
+        estimatedBlinks: 0,
+        breaksTaken: 0,
+        eyeStrainEvents: 0,
+        averageScreenDistance: 0,
+        healthScore: 0,
         recommendations: [
-          '⏰ Take regular breaks from screen time',
-          '👁️ Follow the 20-20-20 rule',
-          '💡 Adjust screen brightness to match surroundings'
-        ]
+          'No eye-health measurements yet. Start monitoring to record blinks, distance and fatigue.',
+        ],
       });
     }
     setLoading(false);
@@ -88,7 +90,7 @@ export default function DailySummaryScreen() {
       paddingTop: spacing.xxl,
       paddingHorizontal: spacing.md,
       paddingBottom: spacing.lg,
-      backgroundColor: colors.background,
+      backgroundColor: 'transparent',
     },
     backButton: {
       padding: spacing.sm,
@@ -123,12 +125,17 @@ export default function DailySummaryScreen() {
     },
     scoreSection: {
       alignItems: 'center',
-      backgroundColor: colors.card,
+      backgroundColor: glass.fillStrong,
       borderRadius: borderRadius.lg,
       padding: spacing.xl,
       marginBottom: spacing.lg,
       borderWidth: 1,
-      borderColor: colors.border,
+      borderColor: glass.border,
+      shadowColor: glass.shadowColor,
+      shadowOpacity: glass.shadowOpacity,
+      shadowRadius: glass.shadowRadius,
+      shadowOffset: glass.shadowOffset,
+      elevation: 5,
     },
     scoreCircle: {
       width: 120,
@@ -159,14 +166,14 @@ export default function DailySummaryScreen() {
       marginBottom: spacing.lg,
     },
     metricCard: {
-      backgroundColor: colors.card,
+      backgroundColor: glass.fill,
       borderRadius: borderRadius.md,
       padding: spacing.md,
       width: '48%',
       marginBottom: spacing.md,
       alignItems: 'center',
       borderWidth: 1,
-      borderColor: colors.border,
+      borderColor: glass.border,
     },
     metricIcon: {
       marginBottom: spacing.sm,
@@ -192,14 +199,14 @@ export default function DailySummaryScreen() {
       marginBottom: spacing.md,
     },
     recommendationCard: {
-      backgroundColor: colors.card,
+      backgroundColor: glass.fill,
       borderRadius: borderRadius.md,
       padding: spacing.md,
       marginBottom: spacing.sm,
       flexDirection: 'row',
       alignItems: 'flex-start',
       borderWidth: 1,
-      borderColor: colors.border,
+      borderColor: glass.border,
     },
     recommendationText: {
       fontSize: fonts.medium,
@@ -226,18 +233,19 @@ export default function DailySummaryScreen() {
 
   return (
     <View style={styles.container}>
+      <AmbientBackdrop />
       {/* Header */}
       <View style={styles.header}>
         <TouchableOpacity style={styles.backButton} onPress={() => router.back()}>
           <Ionicons name="arrow-back" size={24} color={colors.text} />
         </TouchableOpacity>
-        <Text style={styles.headerTitle}>📊 Daily Eye Health Summary</Text>
+        <Text style={styles.headerTitle}>Daily eye health summary</Text>
       </View>
 
       {loading ? (
         <View style={styles.loadingContainer}>
           <ActivityIndicator size="large" color={colors.primary} />
-          <Text style={styles.loadingText}>Calculating your eye health metrics...</Text>
+          <Text style={styles.loadingText}>Calculating your eye health metrics…</Text>
         </View>
       ) : metrics ? (
         <ScrollView style={styles.scrollContent} showsVerticalScrollIndicator={false}>
@@ -263,39 +271,39 @@ export default function DailySummaryScreen() {
             <Text style={[styles.scoreLabel, { color: getHealthScoreColor(metrics.healthScore) }]}>
               {getHealthScoreLabel(metrics.healthScore)}
             </Text>
-            <Text style={styles.scoreLabelText}>Eye Health Score</Text>
+            <Text style={styles.scoreLabelText}>Eye health score</Text>
           </View>
 
           {/* Metrics Grid */}
           <View style={styles.metricsGrid}>
             <View style={styles.metricCard}>
-              <Ionicons name="time" size={24} color={colors.primary} style={styles.metricIcon} />
+              <Ionicons name="time-outline" size={24} color={colors.primary} style={styles.metricIcon} />
               <Text style={styles.metricValue}>{formatScreenTime(metrics.screenTime)}</Text>
-              <Text style={styles.metricLabel}>Screen Time</Text>
+              <Text style={styles.metricLabel}>Screen time</Text>
             </View>
 
             <View style={styles.metricCard}>
-              <Ionicons name="eye" size={24} color={colors.secondary} style={styles.metricIcon} />
+              <Ionicons name="eye-outline" size={24} color={colors.secondary} style={styles.metricIcon} />
               <Text style={styles.metricValue}>{metrics.estimatedBlinks.toLocaleString()}</Text>
-              <Text style={styles.metricLabel}>Estimated Blinks</Text>
+              <Text style={styles.metricLabel}>Estimated blinks</Text>
             </View>
 
             <View style={styles.metricCard}>
-              <Ionicons name="pause-circle" size={24} color="#4CAF50" style={styles.metricIcon} />
+              <Ionicons name="cafe-outline" size={24} color={colors.success} style={styles.metricIcon} />
               <Text style={styles.metricValue}>{metrics.breaksTaken}</Text>
-              <Text style={styles.metricLabel}>Breaks Taken</Text>
+              <Text style={styles.metricLabel}>Breaks taken</Text>
             </View>
 
             <View style={styles.metricCard}>
-              <Ionicons name="warning" size={24} color="#FF9800" style={styles.metricIcon} />
+              <Ionicons name="warning-outline" size={24} color={colors.warning} style={styles.metricIcon} />
               <Text style={styles.metricValue}>{metrics.eyeStrainEvents}</Text>
-              <Text style={styles.metricLabel}>Strain Events</Text>
+              <Text style={styles.metricLabel}>Strain events</Text>
             </View>
           </View>
 
           {/* Recommendations */}
           <View style={styles.recommendationsSection}>
-            <Text style={styles.sectionTitle}>💡 Personalized Recommendations</Text>
+            <Text style={styles.sectionTitle}>Personalized recommendations</Text>
             {metrics.recommendations.map((recommendation, index) => (
               <View key={index} style={styles.recommendationCard}>
                 <Text style={styles.recommendationText}>{recommendation}</Text>
@@ -306,7 +314,7 @@ export default function DailySummaryScreen() {
           {/* Refresh Button */}
           <TouchableOpacity style={styles.refreshButton} onPress={loadDailyMetrics}>
             <Ionicons name="refresh" size={20} color={colors.background} />
-            <Text style={styles.refreshButtonText}>Refresh Data</Text>
+            <Text style={styles.refreshButtonText}>Refresh data</Text>
           </TouchableOpacity>
         </ScrollView>
       ) : (
@@ -315,7 +323,7 @@ export default function DailySummaryScreen() {
           <Text style={styles.loadingText}>Unable to load daily metrics</Text>
           <TouchableOpacity style={styles.refreshButton} onPress={loadDailyMetrics}>
             <Ionicons name="refresh" size={20} color={colors.background} />
-            <Text style={styles.refreshButtonText}>Try Again</Text>
+            <Text style={styles.refreshButtonText}>Try again</Text>
           </TouchableOpacity>
         </View>
       )}

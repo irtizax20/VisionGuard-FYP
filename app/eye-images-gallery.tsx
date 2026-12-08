@@ -1,5 +1,6 @@
-import { Colors } from '@/constants/Colors';
-import { useColorScheme } from '@/hooks/useColorScheme';
+import { AmbientBackdrop } from '@/components/glass';
+import { getGlassTokens, glassBorderWidth } from '@/constants/glass';
+import { useTheme } from '@/hooks/useTheme';
 import EyeImageCaptureService, { EyeImageData } from '@/services/EyeImageCaptureService';
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
@@ -20,8 +21,8 @@ import {
 const { width } = Dimensions.get('window');
 
 export default function EyeImagesGalleryScreen() {
-  const { colorScheme } = useColorScheme();
-  const theme = colorScheme === 'dark' ? Colors.darkHighContrast : Colors.lightHighContrast;
+  const { colors: theme, isDark, isHighContrast } = useTheme();
+  const glass = getGlassTokens(isDark, theme, isHighContrast);
   
   const [eyeImages, setEyeImages] = useState<EyeImageData[]>([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -52,12 +53,12 @@ export default function EyeImagesGalleryScreen() {
 
   const handleClearAll = () => {
     Alert.alert(
-      'Clear All Images',
+      'Clear all images',
       'Are you sure you want to delete all captured eye images? This cannot be undone.',
       [
         { text: 'Cancel', style: 'cancel' },
         {
-          text: 'Delete All',
+          text: 'Delete all',
           style: 'destructive',
           onPress: async () => {
             try {
@@ -98,7 +99,7 @@ export default function EyeImagesGalleryScreen() {
   };
 
   const renderImageItem = ({ item }: { item: EyeImageData }) => (
-    <View style={[styles.imageCard, { backgroundColor: theme.card }]}>
+    <View style={[styles.imageCard, { backgroundColor: glass.fill, borderWidth: glassBorderWidth, borderColor: glass.border }]}>
       <View style={styles.imageHeader}>
         <View style={styles.timestampContainer}>
           <Ionicons name="time-outline" size={16} color={theme.text} />
@@ -110,14 +111,14 @@ export default function EyeImagesGalleryScreen() {
           style={styles.saveButton}
           onPress={() => handleSaveToGallery(item)}
         >
-          <Ionicons name="download-outline" size={20} color="#4CAF50" />
+          <Ionicons name="download-outline" size={20} color={theme.success} />
         </TouchableOpacity>
       </View>
 
       <View style={styles.imagesRow}>
-        {/* Left Eye */}
+        {/* Left eye */}
         <View style={styles.eyeImageContainer}>
-          <Text style={[styles.eyeLabel, { color: theme.text }]}>Left Eye</Text>
+          <Text style={[styles.eyeLabel, { color: theme.text }]}>Left eye</Text>
           <Image
             source={{ uri: item.leftEyeUri }}
             style={styles.eyeImage}
@@ -125,9 +126,9 @@ export default function EyeImagesGalleryScreen() {
           />
         </View>
 
-        {/* Right Eye */}
+        {/* Right eye */}
         <View style={styles.eyeImageContainer}>
-          <Text style={[styles.eyeLabel, { color: theme.text }]}>Right Eye</Text>
+          <Text style={[styles.eyeLabel, { color: theme.text }]}>Right eye</Text>
           <Image
             source={{ uri: item.rightEyeUri }}
             style={styles.eyeImage}
@@ -140,15 +141,16 @@ export default function EyeImagesGalleryScreen() {
 
   return (
     <View style={[styles.container, { backgroundColor: theme.background }]}>
+      <AmbientBackdrop />
       {/* Header */}
-      <View style={[styles.header, { backgroundColor: theme.card }]}>
+      <View style={[styles.header, { backgroundColor: glass.fillStrong, borderBottomWidth: glassBorderWidth, borderBottomColor: glass.border }]}>
         <TouchableOpacity onPress={() => router.back()} style={styles.backButton}>
           <Ionicons name="arrow-back" size={24} color={theme.text} />
         </TouchableOpacity>
-        <Text style={[styles.headerTitle, { color: theme.text }]}>Eye Images Gallery</Text>
+        <Text style={[styles.headerTitle, { color: theme.text }]}>Eye images gallery</Text>
         {eyeImages.length > 0 && (
           <TouchableOpacity onPress={handleClearAll} style={styles.clearButton}>
-            <Ionicons name="trash-outline" size={20} color="#D32F2F" />
+            <Ionicons name="trash-outline" size={20} color={theme.error} />
           </TouchableOpacity>
         )}
       </View>
@@ -157,30 +159,30 @@ export default function EyeImagesGalleryScreen() {
       {isLoading ? (
         <View style={styles.centerContainer}>
           <ActivityIndicator size="large" color={theme.text} />
-          <Text style={[styles.loadingText, { color: theme.text }]}>Loading images...</Text>
+          <Text style={[styles.loadingText, { color: theme.text }]}>Loading images…</Text>
         </View>
       ) : eyeImages.length === 0 ? (
         <View style={styles.centerContainer}>
           <Ionicons name="eye-off-outline" size={80} color={theme.text} style={{ opacity: 0.3 }} />
           <Text style={[styles.emptyText, { color: theme.text }]}>No eye images captured yet</Text>
           <Text style={[styles.emptySubtext, { color: theme.text }]}>
-            Start a blink detection test with "Capture Eye Images" enabled
+            Start a blink detection test with "Capture eye images" enabled
           </Text>
           <TouchableOpacity
-            style={[styles.testButton, { backgroundColor: theme.primary || '#2B383D' }]}
+            style={[styles.testButton, { backgroundColor: theme.primary }]}
             onPress={() => router.push('/blink-test')}
           >
-            <Ionicons name="camera-outline" size={20} color="#FAFAFA" />
-            <Text style={styles.testButtonText}>Start Blink Test</Text>
+            <Ionicons name="camera-outline" size={20} color={theme.textOnPrimary} />
+            <Text style={[styles.testButtonText, { color: theme.textOnPrimary }]}>Start blink test</Text>
           </TouchableOpacity>
         </View>
       ) : (
         <>
           <View style={styles.statsContainer}>
-            <View style={[styles.statCard, { backgroundColor: theme.card }]}>
-              <Ionicons name="images-outline" size={24} color="#2196F3" />
+            <View style={[styles.statCard, { backgroundColor: glass.fill, borderWidth: glassBorderWidth, borderColor: glass.border }]}>
+              <Ionicons name="images-outline" size={24} color={theme.info} />
               <Text style={[styles.statNumber, { color: theme.text }]}>{eyeImages.length}</Text>
-              <Text style={[styles.statLabel, { color: theme.text }]}>Total Captures</Text>
+              <Text style={[styles.statLabel, { color: theme.text }]}>Total captures</Text>
             </View>
           </View>
 
@@ -289,6 +291,7 @@ const styles = StyleSheet.create({
     fontSize: 28,
     fontWeight: 'bold',
     marginTop: 8,
+    fontVariant: ['tabular-nums'],
   },
   statLabel: {
     fontSize: 12,

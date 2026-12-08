@@ -5,6 +5,7 @@ import React, { useState } from 'react';
 import { Alert, Modal, Pressable, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { auth } from '../../firebase/firebaseConfig';
 import { useTheme } from '../../hooks/useTheme';
+import { getGlassTokens } from '../../constants/glass';
 // DON'T import BackgroundSyncManager statically - load conditionally
 // import BackgroundSyncManager from '../../services/BackgroundSyncManager';
 import BrightnessService from '../../services/BrightnessService';
@@ -19,13 +20,17 @@ import ServiceInitializer from '../../services/ServiceInitializer';
 
 export default function LogoutButton() {
   const [modalVisible, setModalVisible] = useState(false);
-  const { colors, fonts } = useTheme();
+  const { colors, fonts, isDark, isHighContrast } = useTheme();
+  const glass = React.useMemo(
+    () => getGlassTokens(isDark, colors, isHighContrast),
+    [isDark, colors, isHighContrast],
+  );
 // Handle user logout
   const handleLogout = async () => {
     setModalVisible(false);
     
     Alert.alert(
-      'Confirm Logout',
+      'Log out?',
       'Are you sure you want to log out?',
       [
         {
@@ -33,7 +38,7 @@ export default function LogoutButton() {
           style: 'cancel',
         },
         {
-          text: 'Logout',
+          text: 'Log out',
           style: 'destructive',
           onPress: async () => {
             try {
@@ -140,11 +145,11 @@ export default function LogoutButton() {
               await SessionCleanup.runFullLogout();
               console.log('✅ Firebase sign out and full session cleanup successful');
               
-              Alert.alert('Success', 'You have been logged out successfully. All data cleared.');
+              Alert.alert('Signed out', 'You have been signed out and your data was cleared.');
               router.replace('/(auth)/Login');
             } catch (error) {
               console.error('❌ Logout failed:', error);
-              Alert.alert('Error', 'Failed to logout. Please try again.');
+              Alert.alert('Error', 'Failed to log out. Please try again.');
             }
           },
         },
@@ -158,29 +163,31 @@ export default function LogoutButton() {
       flex: 1,
       justifyContent: 'flex-start',
       alignItems: 'flex-end',
-      backgroundColor: 'rgba(0,0,0,0.1)',
+      backgroundColor: 'rgba(0,0,0,0.25)',
       paddingTop: 40,
       paddingRight: 15,
     },
     modalContent: {
-      backgroundColor: colors.card,
-      borderRadius: 8,
-      paddingVertical: 15,
-      paddingHorizontal: 30,
+      backgroundColor: glass.fillStrong,
+      borderRadius: 16,
+      paddingVertical: 8,
+      paddingHorizontal: 22,
+      minWidth: 140,
       elevation: 5,
-      shadowColor: colors.shadow,
-      shadowOpacity: 0.1,
-      shadowOffset: { width: 0, height: 2 },
-      shadowRadius: 4,
+      shadowColor: glass.shadowColor,
+      shadowOpacity: glass.shadowOpacity,
+      shadowOffset: glass.shadowOffset,
+      shadowRadius: glass.shadowRadius,
       borderWidth: 1,
-      borderColor: colors.border,
+      borderColor: glass.border,
     },
     logoutText: {
       color: colors.error,
       fontSize: fonts.medium,
       fontWeight: '600',
+      paddingVertical: 12,
     },
-  }), [colors, fonts]);
+  }), [colors, fonts, glass]);
 
   return (
     <View style={{ marginRight: 16 }}>
@@ -197,7 +204,7 @@ export default function LogoutButton() {
         <Pressable style={styles.overlay} onPress={() => setModalVisible(false)}>
           <Pressable style={styles.modalContent}>
             <TouchableOpacity onPress={handleLogout}>
-              <Text style={styles.logoutText}>Logout</Text>
+              <Text style={styles.logoutText}>Log out</Text>
             </TouchableOpacity>
           </Pressable>
         </Pressable>

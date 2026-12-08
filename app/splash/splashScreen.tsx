@@ -1,109 +1,121 @@
-import React, { useEffect, useRef } from 'react';
-import { Animated, Alert, Image, StyleSheet, View, Text } from 'react-native';
+import React, { useEffect, useMemo, useRef } from 'react';
+import { Animated, Image, StyleSheet, View, Text } from 'react-native';
 import { useRouter } from 'expo-router';
-import { onAuthStateChanged,Auth } from 'firebase/auth';
+import { onAuthStateChanged } from 'firebase/auth';
 import { auth } from '../../firebase/firebaseConfig';
-import { useCameraPermissions } from 'expo-camera';
-import { FirestoreUtils } from '../../utils/firestoreUtils';
-import AsyncStorage from '@react-native-async-storage/async-storage';
+import { AmbientBackdrop, GlassSurface } from '../../components/glass';
+import { getGlassTokens } from '../../constants/glass';
+import { useTheme } from '../../hooks/useTheme';
 
+/**
+ * Splash / bootstrap screen.
+ *
+ * Auth is the only gate now. Face verification is optional and is no longer
+ * part of the launch path, so a valid session goes straight to the dashboard.
+ */
 export default function SplashScreen() {
   const router = useRouter();
+  const { colors, fonts, isDark, isHighContrast } = useTheme();
   const loadingAnim = useRef(new Animated.Value(0)).current;
-  const [permission, requestPermission] = useCameraPermissions();
+
+  const glass = useMemo(
+    () => getGlassTokens(isDark, colors, isHighContrast),
+    [isDark, colors, isHighContrast],
+  );
+
+  const styles = useMemo(
+    () =>
+      StyleSheet.create({
+        container: {
+          flex: 1,
+          justifyContent: 'center',
+          alignItems: 'center',
+          backgroundColor: colors.background,
+        },
+        logoSection: {
+          flex: 1,
+          justifyContent: 'center',
+          alignItems: 'center',
+        },
+        logoImage: {
+          width: 120,
+          height: 120,
+          marginBottom: 20,
+        },
+        appName: {
+          fontSize: fonts.huge,
+          fontWeight: '800',
+          color: colors.text,
+          textAlign: 'center',
+        },
+        tagline: {
+          fontSize: fonts.medium,
+          color: colors.textSecondary,
+          textAlign: 'center',
+          marginTop: 8,
+        },
+        loadingSection: {
+          width: '100%',
+          paddingHorizontal: 40,
+          paddingBottom: 56,
+          alignItems: 'center',
+        },
+        loadingText: {
+          color: colors.textSecondary,
+          fontSize: fonts.small,
+          marginBottom: 14,
+        },
+        loadingBarContainer: {
+          width: '100%',
+          maxWidth: 250,
+          height: 8,
+          backgroundColor: glass.fillStrong,
+          borderRadius: 999,
+          overflow: 'hidden',
+          borderWidth: 1,
+          borderColor: glass.border,
+        },
+        loadingBarFill: {
+          height: '100%',
+          backgroundColor: colors.primary,
+          borderRadius: 999,
+        },
+      }),
+    [colors, fonts, glass],
+  );
 
   useEffect(() => {
-    console.log('🚀 Splash screen started');
+    let hasNavigated = false;
 
     Animated.timing(loadingAnim, {
       toValue: 1,
-      duration: 2000, // Reduced duration
+      duration: 1200,
       useNativeDriver: false,
-    }).start(() => {
-      console.log('✅ Loading animation completed');
-      checkAuthState();
-    });
-    
-    // Cleanup function
-    return () => {
-      console.log('🧹 Splash screen cleanup');
+    }).start();
+
+    const navigate = (path: '/(tabs)/Main' | '/(auth)/Login') => {
+      if (hasNavigated) return;
+      hasNavigated = true;
+      router.replace(path);
     };
-  }, []);
-  
-  const checkAuthState = async () => {
-    console.log('🔍 Checking auth state...');
-    
-    try {
-      // First check if user is already available immediately
-      const currentUser = auth.currentUser;
-      if (currentUser) {
-        console.log('✅ User already authenticated');
-        
-        // Check if face verification is completed
-        const faceVerified = await AsyncStorage.getItem('faceVerificationCompleted');
-        if (faceVerified === 'true') {
-          console.log('✅ Face verification completed, navigating to Main');
-          router.replace('/(tabs)/Main');
-        } else {
-          console.log('⚠️ Face verification required, navigating to face verification');
-          router.replace('/(auth)/face-verification');
-        }
-        return;
-      }
-      
-      let hasNavigated = false;
-      
-      const unsubscribe = onAuthStateChanged(auth, async (user) => {
-        if (hasNavigated) return; // Prevent multiple navigations
-        
-        console.log('👤 Auth state changed:', user ? 'Logged in' : 'Logged out');
-        hasNavigated = true;
-        
-        // Unsubscribe immediately to prevent multiple calls
-        unsubscribe();
-        
-        if (user) {
-          console.log('✅ User found');
-          
-          // Check face verification status
-          const faceVerified = await AsyncStorage.getItem('faceVerificationCompleted');
-          if (faceVerified === 'true') {
-            console.log('✅ Face verification completed, navigating to Main');
-            router.replace('/(tabs)/Main');
-          } else {
-            console.log('⚠️ Face verification required, navigating to face verification');
-            router.replace('/(auth)/face-verification');
-          }
-        } else {
-          console.log('❌ No user, navigating to Login');
-          router.replace('/(auth)/Login');
-        }
-      });
-      
-      // Reduced timeout to 3 seconds since we check currentUser first
-      const timeoutId = setTimeout(() => {
-        if (!hasNavigated) {
-          hasNavigated = true;
-          unsubscribe();
-          
-          // Final fallback - navigate to login if still no user
-          console.log('❌ Auth check timeout, navigating to Login');
-          router.replace('/(auth)/Login');
-        }
-      }, 3000);
-      
-      // Clear timeout if we navigate earlier
-      const originalUnsubscribe = unsubscribe;
-      return () => {
-        clearTimeout(timeoutId);
-        originalUnsubscribe();
-      };
-      
-    } catch (error) {
-      console.error('❌ Auth check error:', error);
-      router.replace('/(auth)/Login');
+
+    // If Firebase already restored the session, skip the listener delay.
+    if (auth.currentUser) {
+      const timer = setTimeout(() => navigate('/(tabs)/Main'), 900);
+      return () => clearTimeout(timer);
     }
-  };
+
+    const unsubscribe = onAuthStateChanged(auth, user => {
+      navigate(user ? '/(tabs)/Main' : '/(auth)/Login');
+    });
+
+    const timeoutId = setTimeout(() => navigate('/(auth)/Login'), 4000);
+
+    return () => {
+      clearTimeout(timeoutId);
+      unsubscribe();
+    };
+  }, [loadingAnim, router]);
 
   const loadingBarWidth = loadingAnim.interpolate({
     inputRange: [0, 1],
@@ -112,75 +124,23 @@ export default function SplashScreen() {
 
   return (
     <View style={styles.container}>
-      {/* Logo Section */}
+      <AmbientBackdrop />
       <View style={styles.logoSection}>
-        <Image 
-          source={require('../../assets/logo.png')} 
+        <Image
+          source={require('../../assets/logo.png')}
           style={styles.logoImage}
           resizeMode="contain"
         />
-        <Text style={styles.appName}>Vision Guard</Text>
-        <Text style={styles.tagline}>Your Eye Health Companion</Text>
+        <Text style={styles.appName}>VisionGuard</Text>
+        <Text style={styles.tagline}>Your eye health companion</Text>
       </View>
 
-      {/* Loading Section */}
       <View style={styles.loadingSection}>
-        <Text style={styles.loadingText}>Loading...</Text>
-        <View style={styles.loadingBarContainer}>
+        <Text style={styles.loadingText}>Preparing your dashboard…</Text>
+        <GlassSurface variant="pill" blur={false} style={styles.loadingBarContainer} contentStyle={{ flex: 1 }}>
           <Animated.View style={[styles.loadingBarFill, { width: loadingBarWidth }]} />
-        </View>
+        </GlassSurface>
       </View>
     </View>
   );
 }
-
-const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    justifyContent: 'center',
-    alignItems: 'center',
-    backgroundColor: '#2B383D',
-  },
-  logoSection: {
-    flex: 1,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  logoImage: {
-    width: 120,
-    height: 120,
-    marginBottom: 20,
-  },
-  appName: {
-    fontSize: 40,
-    fontWeight: 'bold',
-    color: '#FAFAFA',
-    textAlign: 'center',
-  },
-  tagline: {
-    fontSize: 18,
-    color: '#8A9BA8',
-    textAlign: 'center',
-    marginTop: 8,
-  },
-  loadingSection: {
-    paddingBottom: 50,
-    alignItems: 'center',
-  },
-  loadingText: {
-    color: '#FAFAFA',
-    fontSize: 16,
-    marginBottom: 15,
-  },
-  loadingBarContainer: {
-    width: 250,
-    height: 8,
-    backgroundColor: '#4A555A', // Darker gray for bar background
-    borderRadius: 4,
-    overflow: 'hidden',
-  },
-  loadingBarFill: {
-    height: '100%',
-    backgroundColor: '#FAFAFA', // Off-white loading progress
-  },
-});

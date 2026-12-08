@@ -1,10 +1,12 @@
-import { Colors } from '@/constants/Colors';
-import { useColorScheme } from '@/hooks/useColorScheme';
+import { AmbientBackdrop, GlassSurface } from '@/components/glass';
+import { getGlassTokens, glassBorderWidth } from '@/constants/glass';
+import { useTheme } from '@/hooks/useTheme';
 import BlinkDetectionService, { BlinkDetectionResult } from '@/services/BlinkDetectionService';
 import BlinkTrackingService from '@/services/BlinkTrackingService';
 import EyeImageCaptureService, { EyeImageData } from '@/services/EyeImageCaptureService';
+import ActivityLogService from '../services/ActivityLogService';
 import { Ionicons } from '@expo/vector-icons';
-import { CameraView, useCameraPermissions } from 'expo-camera';
+import { useCameraPermissions } from 'expo-camera';
 import { router } from 'expo-router';
 import * as Speech from 'expo-speech';
 import React, { useEffect, useRef, useState } from 'react';
@@ -15,18 +17,20 @@ import {
     Easing,
     Image,
     Platform,
+    ScrollView,
     StyleSheet,
     Switch,
     Text,
     TouchableOpacity,
     View,
-    ScrollView,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { useRewards } from '../contexts/RewardsContext';
 
 export default function BlinkTestScreen() {
-  const { colorScheme } = useColorScheme();
-  const theme = colorScheme === 'dark' ? Colors.darkHighContrast : Colors.lightHighContrast;
+  const { colors: theme, isDark, isHighContrast } = useTheme();
+  const glass = getGlassTokens(isDark, theme, isHighContrast);
+  const { award } = useRewards();
   
   const [permission, requestPermission] = useCameraPermissions();
   const [isDetecting, setIsDetecting] = useState(false);
@@ -37,25 +41,7 @@ export default function BlinkTestScreen() {
   const [eyeCaptureEnabled, setEyeCaptureEnabled] = useState(true);
   const [capturedEyeImages, setCapturedEyeImages] = useState<EyeImageData | null>(null);
   const [tooCloseWarning, setTooCloseWarning] = useState(false);
-  const [showCameraPreview, setShowCameraPreview] = useState(true);
   const lastSpokeRef = useRef<number>(0);
-
-  // Scanline animation for camera preview
-  const scanLineAnim = useRef(new Animated.Value(0)).current;
-
-  useEffect(() => {
-    if (isDetecting) {
-      Animated.loop(
-        Animated.sequence([
-          Animated.timing(scanLineAnim, { toValue: 1, duration: 2000, easing: Easing.linear, useNativeDriver: true }),
-          Animated.timing(scanLineAnim, { toValue: 0, duration: 0, useNativeDriver: true }),
-        ])
-      ).start();
-    } else {
-      scanLineAnim.stopAnimation();
-      scanLineAnim.setValue(0);
-    }
-  }, [isDetecting]);
 
   // Animation for the detecting indicator
   const pulseAnim = useRef(new Animated.Value(1)).current;
@@ -146,7 +132,7 @@ export default function BlinkTestScreen() {
       if (!permission?.granted) {
         const result = await requestPermission();
         if (!result.granted) {
-          Alert.alert('Permission Required', 'Camera permission is required for blink detection');
+          Alert.alert('Permission required', 'Camera permission is required for blink detection');
           return;
         }
         if (Platform.OS === 'android') {
@@ -198,13 +184,28 @@ export default function BlinkTestScreen() {
 
       try {
         await BlinkTrackingService.saveBlinkData(detectionResult);
+        await BlinkTrackingService.saveBlinkSession(detectionResult);
+        void ActivityLogService.log(
+          'blink_test',
+          `Completed a blink check: ${detectionResult.blinkCount} blinks in ${detectionResult.durationSeconds}s`
+        );
       } catch (saveError) {
         console.error('Failed to save blink data:', saveError);
       }
 
+      let pointsLine = '';
+      try {
+        const awardResult = await award('blink_test');
+        if (awardResult.awarded) {
+          pointsLine = `\n\nNice work. You earned ${awardResult.points} care points.`;
+        }
+      } catch {
+        // Points are a bonus; the check itself still counts.
+      }
+
       Alert.alert(
-        '📊 Detection Results',
-        `👁️ Blinks: ${detectionResult.blinkCount}\n📏 Avg Distance: ${detectionResult.averageScreenDistance.toFixed(1)} cm\n📐 Measurements: ${detectionResult.distanceMeasurements}/5\n⏱️ Duration: ${detectionResult.durationSeconds}s\n\n✅ Data saved to your profile!`,
+        'Blink check complete',
+        `Blinks: ${detectionResult.blinkCount}\nAvg Distance: ${detectionResult.averageScreenDistance.toFixed(1)} cm\nMeasurements: ${detectionResult.distanceMeasurements}/5\nDuration: ${detectionResult.durationSeconds}s\n\nData saved to your profile.${pointsLine}`,
         [{ text: 'OK' }]
       );
 
@@ -231,72 +232,32 @@ export default function BlinkTestScreen() {
     detachListeners();
     setIsDetecting(false);
     stopPulse();
-    Alert.alert('⚠️ Detection Cancelled', 'Detection was stopped early.', [{ text: 'OK' }]);
+    Alert.alert('Detection cancelled', 'Detection was stopped early.', [{ text: 'OK' }]);
   };
 
   return (
     <SafeAreaView style={[styles.safeArea, { backgroundColor: theme.background }]}>
-      <View style={[styles.header, { backgroundColor: theme.card }]}>
+      <AmbientBackdrop />
+      <View style={[styles.header, { backgroundColor: glass.fillStrong, borderBottomWidth: glassBorderWidth, borderBottomColor: glass.border }]}>
         <TouchableOpacity onPress={() => router.back()} style={styles.backButton}>
           <Ionicons name="arrow-back" size={24} color={theme.text} />
         </TouchableOpacity>
-        <Text style={[styles.headerTitle, { color: theme.text, flex: 1 }]}>Blink & Distance Test</Text>
-        <TouchableOpacity 
-          onPress={() => setShowCameraPreview(!showCameraPreview)} 
-          style={{ padding: 4 }}
-          accessibilityLabel="Toggle Camera Mirror"
-        >
-          <Ionicons 
-            name={showCameraPreview ? "videocam" : "videocam-off"} 
-            size={22} 
-            color={showCameraPreview ? theme.tint : theme.textSecondary} 
-          />
-        </TouchableOpacity>
+        <Text style={[styles.headerTitle, { color: theme.text, flex: 1 }]}>Blink & distance test</Text>
       </View>
       <ScrollView contentContainerStyle={styles.scrollContent} keyboardShouldPersistTaps="handled">
 
-        {/* Detection Status Panel with Live Camera Mirror */}
-        <View style={[styles.detectionPanel, { backgroundColor: theme.card }]}>
+        {/* Detection Status Panel (Native CameraX + ML Kit runs exclusively so no camera conflict) */}
+        <GlassSurface variant="card" blur={false} style={styles.detectionPanelShell} contentStyle={styles.detectionPanel}>
           {isDetecting ? (
             <>
-              {showCameraPreview && permission?.granted ? (
-                <View style={styles.cameraContainer}>
-                  <CameraView
-                    style={styles.cameraView}
-                    facing="front"
-                    active={isDetecting}
-                  />
-                  {/* Subtle target face oval outline */}
-                  <View style={styles.faceTargetOval} />
-                  {/* Live Scanline Animation */}
-                  <Animated.View
-                    style={[
-                      styles.scanLine,
-                      {
-                        transform: [
-                          {
-                            translateY: scanLineAnim.interpolate({
-                              inputRange: [0, 1],
-                              outputRange: [0, 180],
-                            }),
-                          },
-                        ],
-                      },
-                    ]}
-                  />
-                  <View style={styles.cameraLiveBadge}>
-                    <View style={styles.redDot} />
-                    <Text style={styles.cameraBadgeText}>AI VISION ACTIVE</Text>
-                  </View>
-                </View>
-              ) : (
-                <Animated.View style={[styles.eyeCircle, { backgroundColor: theme.secondary + '20', transform: [{ scale: pulseAnim }] }]}>
-                  <Animated.Text style={[styles.eyeEmoji, { opacity: blinkFlashAnim }]}>👁️</Animated.Text>
+              <Animated.View style={[styles.eyeCircle, { backgroundColor: theme.secondary + '18', transform: [{ scale: pulseAnim }], borderWidth: 2, borderColor: theme.secondary }]}>
+                <Animated.View style={{ opacity: blinkFlashAnim }}>
+                  <Ionicons name="eye-outline" size={52} color={theme.secondary} />
                 </Animated.View>
-              )}
+              </Animated.View>
 
-              <Text style={[styles.activeLabel, { color: theme.secondary, marginTop: 10 }]}>Detection Active</Text>
-              <Text style={[styles.activeSub, { color: theme.textSecondary }]}>Keep your face in front of the camera</Text>
+              <Text style={[styles.activeLabel, { color: theme.secondary, marginTop: 10 }]}>Detection active</Text>
+              <Text style={[styles.activeSub, { color: theme.textSecondary }]}>Keep your face in front of the front camera</Text>
 
               {/* Live Stats */}
               <View style={styles.liveStatsRow}>
@@ -307,61 +268,61 @@ export default function BlinkTestScreen() {
                   <Text style={[styles.liveStatLabel, { color: theme.textSecondary }]}>Blinks</Text>
                 </View>
                 <View style={[styles.liveStat, { backgroundColor: theme.background }]}>
-                  <Text style={[styles.liveStatValue, { color: theme.tint }]}>{countdown}s</Text>
+                  <Text style={[styles.liveStatValue, { color: theme.info }]}>{countdown}s</Text>
                   <Text style={[styles.liveStatLabel, { color: theme.textSecondary }]}>Remaining</Text>
                 </View>
               </View>
 
               {/* Distance Warning */}
               {tooCloseWarning && (
-                <View style={[styles.warningBanner, { backgroundColor: '#FF3B30' + '15', borderColor: '#FF3B30' }]}>
-                  <Ionicons name="warning" size={20} color="#FF3B30" />
-                  <Text style={[styles.warningText, { color: '#FF3B30' }]}>TOO CLOSE — Move back!</Text>
+                <View style={[styles.warningBanner, { backgroundColor: theme.errorSoft, borderColor: theme.error }]}>
+                  <Ionicons name="warning" size={20} color={theme.error} />
+                  <Text style={[styles.warningText, { color: theme.error }]}>Too close — move back</Text>
                 </View>
               )}
             </>
           ) : (
             <>
-              <View style={[styles.eyeCircle, { backgroundColor: theme.card }]}>
-                <Text style={styles.eyeEmoji}>👁️</Text>
+              <View style={[styles.eyeCircle, { backgroundColor: theme.background, borderWidth: 1, borderColor: theme.border }]}>
+                <Ionicons name="eye-outline" size={48} color={theme.secondary} />
               </View>
-              <Text style={[styles.readyLabel, { color: theme.text }]}>Ready to Detect</Text>
+              <Text style={[styles.readyLabel, { color: theme.text }]}>Ready to detect</Text>
               <Text style={[styles.activeSub, { color: theme.textSecondary }]}>
-                Tap "Start" — the camera will run invisibly in the background for accurate ML Kit detection
+                Tap Start below — ML Kit tracks your blinks and viewing distance using the front camera
               </Text>
             </>
           )}
-        </View>
+        </GlassSurface>
 
         {/* Stats Display */}
         <View style={styles.statsContainer}>
-          <View style={[styles.statCard, { backgroundColor: theme.card }]}>
-            <Ionicons name="eye" size={28} color={theme.secondary} />
+          <GlassSurface variant="card" blur={false} style={styles.statCard} contentStyle={styles.statCardContent}>
+            <Ionicons name="eye" size={24} color={theme.secondary} />
             <Text style={[styles.statLabel, { color: theme.textSecondary }]}>Blinks</Text>
             <Text style={[styles.statValue, { color: theme.text }]}>{currentBlinkCount}</Text>
-          </View>
-          <View style={[styles.statCard, { backgroundColor: theme.card }]}>
-            <Ionicons name="resize" size={28} color={theme.tint} />
-            <Text style={[styles.statLabel, { color: theme.textSecondary }]}>Dist. Checks</Text>
+          </GlassSurface>
+          <GlassSurface variant="card" blur={false} style={styles.statCard} contentStyle={styles.statCardContent}>
+            <Ionicons name="resize" size={24} color={theme.info} />
+            <Text style={[styles.statLabel, { color: theme.textSecondary }]}>Distance checks</Text>
             <Text style={[styles.statValue, { color: theme.text }]}>{currentDistanceMeasurements}</Text>
-          </View>
+          </GlassSurface>
           {countdown > 0 && (
-            <View style={[styles.statCard, { backgroundColor: theme.card }]}>
-              <Ionicons name="time" size={28} color={theme.warning} />
-              <Text style={[styles.statLabel, { color: theme.textSecondary }]}>Time Left</Text>
+            <GlassSurface variant="card" blur={false} style={styles.statCard} contentStyle={styles.statCardContent}>
+              <Ionicons name="time" size={24} color={theme.warning} />
+              <Text style={[styles.statLabel, { color: theme.textSecondary }]}>Time left</Text>
               <Text style={[styles.statValue, { color: theme.text }]}>{countdown}s</Text>
-            </View>
+            </GlassSurface>
           )}
         </View>
 
         {/* Results */}
         {result && (
-          <View style={[styles.resultsContainer, { backgroundColor: theme.card, borderColor: theme.border }]}>
-            <Text style={[styles.resultsTitle, { color: theme.text }]}>📊 Final Results</Text>
+          <GlassSurface variant="card" blur={false} style={styles.resultsShell} contentStyle={styles.resultsContainer}>
+            <Text style={[styles.resultsTitle, { color: theme.text }]}>Final results</Text>
             {[
-              ['Total Blinks', `${result.blinkCount}`],
-              ['Average Distance', `${result.averageScreenDistance.toFixed(1)} cm`],
-              ['Distance Checks', `${result.distanceMeasurements}/5`],
+              ['Total blinks', `${result.blinkCount}`],
+              ['Average distance', `${result.averageScreenDistance.toFixed(1)} cm`],
+              ['Distance checks', `${result.distanceMeasurements}/5`],
               ['Duration', `${result.durationSeconds}s`],
             ].map(([label, value]) => (
               <View key={label} style={[styles.resultRow, { borderBottomColor: theme.border }]}>
@@ -371,9 +332,9 @@ export default function BlinkTestScreen() {
             ))}
             {capturedEyeImages && (
               <View style={styles.eyeImagesContainer}>
-                <Text style={[styles.eyeImagesTitle, { color: theme.text }]}>👁️ Captured Eye Images</Text>
+                <Text style={[styles.eyeImagesTitle, { color: theme.text }]}>Captured eye images</Text>
                 <View style={styles.eyeImagesRow}>
-                  {[['Left Eye', capturedEyeImages.leftEyeUri], ['Right Eye', capturedEyeImages.rightEyeUri]].map(([label, uri]) => (
+                  {[['Left eye', capturedEyeImages.leftEyeUri], ['Right eye', capturedEyeImages.rightEyeUri]].map(([label, uri]) => (
                     <View key={label} style={styles.eyeImageWrapper}>
                       <Text style={[styles.eyeLabel, { color: theme.textSecondary }]}>{label}</Text>
                       <Image source={{ uri }} style={styles.eyeImage} resizeMode="cover" />
@@ -382,7 +343,7 @@ export default function BlinkTestScreen() {
                 </View>
               </View>
             )}
-          </View>
+          </GlassSurface>
         )}
 
         {/* Controls */}
@@ -392,31 +353,31 @@ export default function BlinkTestScreen() {
               style={[styles.startButton, { backgroundColor: theme.secondary }]}
               onPress={handleStartTest}
             >
-              <Ionicons name="play-circle" size={32} color={theme.background} />
-              <Text style={[styles.buttonText, { color: theme.background }]}>Start 30s Detection</Text>
+              <Ionicons name="play-circle" size={32} color={theme.textOnPrimary} />
+              <Text style={[styles.buttonText, { color: theme.textOnPrimary }]}>Start 30-second detection</Text>
             </TouchableOpacity>
           ) : (
             <>
               <View style={styles.detectingIndicator}>
                 <ActivityIndicator size="large" color={theme.secondary} />
                 <Text style={[styles.detectingText, { color: theme.secondary }]}>
-                  Camera processing in background...
+                  Camera is processing in the background…
                 </Text>
               </View>
               <TouchableOpacity
                 style={[styles.stopButton, { backgroundColor: theme.error }]}
                 onPress={handleStopTest}
               >
-                <Ionicons name="stop-circle" size={32} color={theme.background} />
-                <Text style={[styles.buttonText, { color: theme.background }]}>Stop Early</Text>
+                <Ionicons name="stop-circle" size={32} color={theme.textOnPrimary} />
+                <Text style={[styles.buttonText, { color: theme.textOnPrimary }]}>Stop early</Text>
               </TouchableOpacity>
             </>
           )}
         </View>
 
         {/* Instructions */}
-        <View style={[styles.instructionsContainer, { backgroundColor: theme.card }]}>
-          <Text style={[styles.instructionTitle, { color: theme.text }]}>📋 Instructions:</Text>
+        <GlassSurface variant="card" blur={false} style={styles.instructionsShell} contentStyle={styles.instructionsContainer}>
+          <Text style={[styles.instructionTitle, { color: theme.text }]}>Instructions</Text>
           {[
             '• Allow camera permission when prompted',
             '• Sit in front of your camera as usual',
@@ -432,7 +393,7 @@ export default function BlinkTestScreen() {
           <View style={styles.settingRow}>
             <View style={styles.settingInfo}>
               <Ionicons name="eye-outline" size={24} color={theme.secondary} />
-              <Text style={[styles.settingLabel, { color: theme.text }]}>Capture Eye Images</Text>
+              <Text style={[styles.settingLabel, { color: theme.text }]}>Capture eye images</Text>
             </View>
             <Switch
               value={eyeCaptureEnabled}
@@ -444,16 +405,16 @@ export default function BlinkTestScreen() {
           </View>
 
           <TouchableOpacity
-            style={[styles.galleryButton, { backgroundColor: theme.tint + '20', borderColor: theme.tint }]}
+            style={[styles.galleryButton, { backgroundColor: theme.info + '20', borderColor: theme.info }]}
             onPress={() => router.push('/eye-images-gallery' as any)}
           >
-            <Ionicons name="images-outline" size={20} color={theme.tint} />
-            <Text style={[styles.galleryButtonText, { color: theme.tint }]}>View Eye Images Gallery</Text>
+            <Ionicons name="images-outline" size={20} color={theme.info} />
+            <Text style={[styles.galleryButtonText, { color: theme.info }]}>View eye images</Text>
           </TouchableOpacity>
-        </View>
+        </GlassSurface>
 
         <View style={styles.techInfo}>
-          <Text style={[styles.techText, { color: theme.textSecondary }]}>Powered by ML Kit Face Detection</Text>
+          <Text style={[styles.techText, { color: theme.textSecondary }]}>Powered by ML Kit face detection</Text>
           <Text style={[styles.techText, { color: theme.textSecondary }]}>Real-time EAR-based blink detection</Text>
         </View>
       </ScrollView>
@@ -467,15 +428,14 @@ const styles = StyleSheet.create({
   header: {
     flexDirection: 'row', alignItems: 'center',
     paddingHorizontal: 20, paddingVertical: 15,
-    elevation: 4, shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.25, shadowRadius: 3.84, zIndex: 10,
+    zIndex: 10,
   },
   backButton: { marginRight: 15 },
-  headerTitle: { fontSize: 22, fontWeight: 'bold' },
+  headerTitle: { fontSize: 19, fontWeight: '700', letterSpacing: -0.2 },
+  detectionPanelShell: { margin: 20 },
   detectionPanel: {
-    margin: 20, padding: 24, borderRadius: 20,
-    alignItems: 'center', elevation: 4,
-    shadowColor: '#000', shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.1, shadowRadius: 6,
+    padding: 24,
+    alignItems: 'center',
   },
   eyeCircle: {
     width: 120, height: 120, borderRadius: 60,
@@ -552,7 +512,7 @@ const styles = StyleSheet.create({
     flex: 1, alignItems: 'center', padding: 16,
     borderRadius: 14, elevation: 2,
   },
-  liveStatValue: { fontSize: 36, fontWeight: 'bold' },
+  liveStatValue: { fontSize: 36, fontWeight: '800', fontVariant: ['tabular-nums'] },
   liveStatLabel: { fontSize: 12, marginTop: 4 },
   warningBanner: {
     flexDirection: 'row', alignItems: 'center', gap: 8,
@@ -562,16 +522,19 @@ const styles = StyleSheet.create({
   warningText: { fontSize: 15, fontWeight: 'bold' },
   statsContainer: {
     flexDirection: 'row', justifyContent: 'space-around',
-    paddingHorizontal: 20, paddingVertical: 10,
+    paddingHorizontal: 20, paddingVertical: 10, gap: 10,
   },
   statCard: {
-    padding: 16, borderRadius: 16, alignItems: 'center', minWidth: 90,
-    elevation: 3, shadowColor: '#000', shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.1, shadowRadius: 4,
+    flex: 1, minWidth: 90,
+  },
+  statCardContent: {
+    padding: 14, alignItems: 'center',
   },
   statLabel: { fontSize: 11, marginTop: 6, marginBottom: 2 },
-  statValue: { fontSize: 24, fontWeight: 'bold' },
+  statValue: { fontSize: 24, fontWeight: '800', fontVariant: ['tabular-nums'] },
+  resultsShell: { margin: 20 },
   resultsContainer: {
-    margin: 20, padding: 20, borderRadius: 16, borderWidth: 1, elevation: 5,
+    padding: 20,
   },
   resultsTitle: { fontSize: 20, fontWeight: 'bold', marginBottom: 15, textAlign: 'center' },
   resultRow: { flexDirection: 'row', justifyContent: 'space-between', paddingVertical: 10, borderBottomWidth: 1 },
@@ -589,7 +552,8 @@ const styles = StyleSheet.create({
   buttonText: { fontSize: 18, fontWeight: 'bold' },
   detectingIndicator: { alignItems: 'center', marginBottom: 20 },
   detectingText: { fontSize: 16, fontWeight: '600', marginTop: 10, textAlign: 'center' },
-  instructionsContainer: { margin: 20, padding: 20, borderRadius: 16 },
+  instructionsShell: { margin: 20 },
+  instructionsContainer: { padding: 20 },
   instructionTitle: { fontSize: 18, fontWeight: 'bold', marginBottom: 12 },
   instructionText: { fontSize: 14, marginBottom: 6, lineHeight: 20 },
   settingRow: {

@@ -12,15 +12,19 @@ import {
 } from '../components/ScreenTime';
 import { ScreenTimeProvider, useScreenTime } from '../contexts/ScreenTimeContext';
 import { useTheme } from '../hooks/useTheme';
+import { AmbientBackdrop } from '../components/glass';
+import { getGlassTokens } from '../constants/glass';
 const ScreenTimeContent: React.FC = () => {
   const router = useRouter();
   // Bug B2 Fix: Connect to real ScreenTimeContext instead of hardcoded stub values
   // Previously: hasPermission = false, refreshDailyUsage = async () => {}
   // Now: pulls live values from the 820-line ScreenTimeContext implementation
   const { hasPermission, isLoading, refreshScreenTime: refreshDailyUsage, requestPermission } = useScreenTime();
-  const { colors, fonts, spacing, borderRadius } = useTheme();
+  const { colors, fonts, spacing, borderRadius, isDark, isHighContrast } = useTheme();
 
-  const styles = React.useMemo(() => StyleSheet.create({
+  const styles = React.useMemo(() => {
+    const glass = getGlassTokens(isDark, colors, isHighContrast);
+    return StyleSheet.create({
     container: { flex: 1, backgroundColor: colors.background },
     scrollView: { flex: 1 },
     contentContainer: { paddingHorizontal: spacing.md, paddingBottom: spacing.xl },
@@ -28,36 +32,36 @@ const ScreenTimeContent: React.FC = () => {
     title: { fontSize: fonts.xxlarge, fontWeight: 'bold', color: colors.text, marginBottom: spacing.xs, textAlign: 'center' },
     subtitle: { fontSize: fonts.medium, color: colors.textSecondary, textAlign: 'center', paddingHorizontal: spacing.lg },
     notSupportedCard: {
-      backgroundColor: colors.card,
+      backgroundColor: glass.fill,
       borderRadius: borderRadius.lg,
       padding: spacing.xl,
       marginVertical: spacing.sm,
       alignItems: 'center',
-      shadowColor: colors.shadow,
-      shadowOffset: { width: 0, height: 2 },
-      shadowOpacity: 0.1,
-      shadowRadius: 4,
-      elevation: 3,
+      shadowColor: glass.shadowColor,
+      shadowOffset: glass.shadowOffset,
+      shadowOpacity: glass.shadowOpacity,
+      shadowRadius: glass.shadowRadius,
+      elevation: 4,
       borderLeftWidth: 4,
       borderLeftColor: '#FF9500',
-      borderColor: colors.border,
+      borderColor: glass.border,
       borderWidth: 1,
     },
     notSupportedTitle: { fontSize: fonts.large, fontWeight: '600', color: colors.text, marginBottom: spacing.xs },
     notSupportedText: { fontSize: fonts.small, color: colors.textSecondary, textAlign: 'center', lineHeight: 20 },
     infoCard: {
-      backgroundColor: colors.card,
+      backgroundColor: glass.fill,
       borderRadius: borderRadius.lg,
       padding: spacing.lg,
       marginVertical: spacing.sm,
-      shadowColor: colors.shadow,
-      shadowOffset: { width: 0, height: 2 },
-      shadowOpacity: 0.1,
-      shadowRadius: 4,
-      elevation: 3,
+      shadowColor: glass.shadowColor,
+      shadowOffset: glass.shadowOffset,
+      shadowOpacity: glass.shadowOpacity,
+      shadowRadius: glass.shadowRadius,
+      elevation: 4,
       borderLeftWidth: 4,
       borderLeftColor: '#34C759',
-      borderColor: colors.border,
+      borderColor: glass.border,
       borderWidth: 1,
     },
     infoTitle: { fontSize: fonts.large, fontWeight: '600', color: colors.text, marginBottom: spacing.md, textAlign: 'center' },
@@ -84,7 +88,8 @@ const ScreenTimeContent: React.FC = () => {
       color: '#FFFFFF',
       marginLeft: spacing.sm,
     },
-  }), [colors, fonts, spacing, borderRadius]);
+    });
+  }, [colors, fonts, spacing, borderRadius, isDark, isHighContrast]);
 
   // Force refresh on screen focus - optimized to prevent loops
   useFocusEffect(
@@ -106,6 +111,7 @@ const ScreenTimeContent: React.FC = () => {
 
   return (
     <SafeAreaView style={styles.container}>
+      <AmbientBackdrop />
       <ScrollView
         style={styles.scrollView}
         contentContainerStyle={styles.contentContainer}
@@ -113,7 +119,7 @@ const ScreenTimeContent: React.FC = () => {
       >
         {/* Header */}
         <View style={styles.header}>
-          <Text style={styles.title}>Screen Time</Text>
+          <Text style={styles.title}>Screen time</Text>
           <Text style={styles.subtitle}>
             Monitor your daily device usage and app habits
           </Text>
@@ -122,7 +128,7 @@ const ScreenTimeContent: React.FC = () => {
         {/* Platform Check */}
         {Platform.OS !== 'android' && (
           <View style={styles.notSupportedCard}>
-            <Text style={styles.notSupportedTitle}>Not Available</Text>
+            <Text style={styles.notSupportedTitle}>Not available</Text>
             <Text style={styles.notSupportedText}>
               Screen time tracking is only available on Android devices
             </Text>
@@ -155,12 +161,12 @@ const ScreenTimeContent: React.FC = () => {
               onPress={() => router.push('/analytics')}
             >
               <Ionicons name="stats-chart" size={20} color="#FFFFFF" />
-              <Text style={styles.analyticsButtonText}>View Detailed Analytics</Text>
+              <Text style={styles.analyticsButtonText}>View detailed analytics</Text>
             </TouchableOpacity>
 
             {/* Info Section */}
             <View style={styles.infoCard}>
-              <Text style={styles.infoTitle}>About Screen Time Tracking</Text>
+              <Text style={styles.infoTitle}>About screen time tracking</Text>
               <View style={styles.infoContent}>
                 <Text style={styles.infoText}>
                   • Tracks daily app usage and screen time{'\n'}
@@ -187,7 +193,7 @@ const ScreenTimeScreen: React.FC = () => {
 
   useEffect(() => {
     // Ensure navbar is visible with title
-    nav.setOptions({ headerShown: true, title: 'Screen Time' });
+    nav.setOptions({ headerShown: true, title: 'Screen time' });
   }, [nav]);
 
   return (

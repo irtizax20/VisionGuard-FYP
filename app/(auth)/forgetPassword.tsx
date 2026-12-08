@@ -1,7 +1,7 @@
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
 import { sendPasswordResetEmail } from 'firebase/auth';
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   Alert,
   StyleSheet,
@@ -16,12 +16,154 @@ import {
   Dimensions,
 } from 'react-native';
 import { auth } from '../../firebase/firebaseConfig';
+import { AmbientBackdrop } from '../../components/glass';
+import { getGlassTokens } from '../../constants/glass';
+import { useTheme } from '../../hooks/useTheme';
 
 const { width, height } = Dimensions.get('window');
-// Forgot Password Screen Component
+
+// Forgot password screen
 export default function ForgotPasswordScreen() {
   const [email, setEmail] = useState('');
   const router = useRouter();
+  const { colors, fonts, isDark, isHighContrast } = useTheme();
+
+  const glass = useMemo(
+    () => getGlassTokens(isDark, colors, isHighContrast),
+    [isDark, colors, isHighContrast],
+  );
+
+  const styles = useMemo(
+    () =>
+      StyleSheet.create({
+        container: {
+          flex: 1,
+          paddingHorizontal: width * 0.05,
+          paddingBottom: height * 0.05,
+          backgroundColor: colors.background,
+        },
+
+        // Header section
+        headerSection: {
+          alignItems: 'center',
+          marginBottom: height * 0.04,
+          marginTop: height * 0.08,
+        },
+        backButton: {
+          position: 'absolute',
+          top: 0,
+          left: 0,
+          flexDirection: 'row',
+          alignItems: 'center',
+          minHeight: 44,
+          paddingHorizontal: 4,
+        },
+        backText: {
+          fontSize: fonts.medium,
+          color: colors.text,
+          marginLeft: 5,
+        },
+        logoContainer: {
+          marginBottom: 20,
+        },
+        logoCircle: {
+          width: 80,
+          height: 80,
+          borderRadius: 40,
+          backgroundColor: colors.primary,
+          justifyContent: 'center',
+          alignItems: 'center',
+          shadowColor: glass.shadowColor,
+          shadowOffset: glass.shadowOffset,
+          shadowOpacity: glass.shadowOpacity,
+          shadowRadius: glass.shadowRadius,
+          elevation: 5,
+        },
+        title: {
+          fontSize: fonts.xxlarge,
+          fontWeight: '700',
+          color: colors.text,
+          textAlign: 'center',
+        },
+        subtitle: {
+          fontSize: fonts.medium,
+          color: colors.textSecondary,
+          textAlign: 'center',
+          marginTop: 8,
+          lineHeight: 22,
+        },
+
+        // Form section
+        formSection: {
+          width: '100%',
+          backgroundColor: glass.fill,
+          borderRadius: 24,
+          borderWidth: 1,
+          borderColor: glass.border,
+          padding: 18,
+        },
+        inputContainer: {
+          flexDirection: 'row',
+          alignItems: 'center',
+          backgroundColor: glass.fillStrong,
+          borderRadius: 14,
+          borderWidth: 1,
+          borderColor: glass.border,
+          marginBottom: 20,
+          paddingHorizontal: 15,
+          minHeight: 52,
+        },
+        inputIcon: {
+          marginRight: 10,
+        },
+        input: {
+          flex: 1,
+          height: 50,
+          fontSize: fonts.medium,
+          color: colors.text,
+        },
+        resetButton: {
+          flexDirection: 'row',
+          justifyContent: 'center',
+          alignItems: 'center',
+          backgroundColor: colors.primary,
+          borderRadius: 999,
+          paddingVertical: 15,
+          marginTop: 6,
+          minHeight: 52,
+          shadowColor: glass.shadowColor,
+          shadowOffset: glass.shadowOffset,
+          shadowOpacity: glass.shadowOpacity,
+          shadowRadius: glass.shadowRadius,
+          elevation: 5,
+        },
+        resetButtonText: {
+          color: colors.textOnPrimary,
+          fontSize: fonts.medium,
+          fontWeight: '700',
+          marginRight: 10,
+        },
+        buttonIcon: {
+          marginLeft: 5,
+        },
+        loginContainer: {
+          flexDirection: 'row',
+          justifyContent: 'center',
+          alignItems: 'center',
+          marginTop: 20,
+        },
+        loginText: {
+          fontSize: fonts.small,
+          color: colors.textSecondary,
+        },
+        loginLink: {
+          fontSize: fonts.small,
+          color: colors.primary,
+          fontWeight: '700',
+        },
+      }),
+    [colors, fonts, glass],
+  );
 
   const handleReset = async () => {
     if (!email) {
@@ -44,39 +186,40 @@ export default function ForgotPasswordScreen() {
 
   return (
     <KeyboardAvoidingView
-      style={{ flex: 1 }}
+      style={{ flex: 1, backgroundColor: colors.background }}
       behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
       keyboardVerticalOffset={80}
     >
+      <AmbientBackdrop />
       <TouchableWithoutFeedback onPress={Keyboard.dismiss}>
         <View style={styles.container}>
-          {/* Header Section */}
+          {/* Header section */}
           <View style={styles.headerSection}>
             <TouchableOpacity
               style={styles.backButton}
               onPress={() => router.replace('/(auth)/Login')}
             >
-              <Ionicons name="arrow-back" size={24} color="#2B383D" />
+              <Ionicons name="arrow-back" size={24} color={colors.text} />
               <Text style={styles.backText}>Back</Text>
             </TouchableOpacity>
 
             <View style={styles.logoContainer}>
               <View style={styles.logoCircle}>
-                <Ionicons name="lock-closed" size={40} color="#FAFAFA" />
+                <Ionicons name="lock-closed" size={40} color={colors.textOnPrimary} />
               </View>
             </View>
-            <Text style={styles.title}>Forgot Password?</Text>
-            <Text style={styles.subtitle}>Enter your email and we&apos;ll send you a reset link</Text>
+            <Text style={styles.title}>Forgot password?</Text>
+            <Text style={styles.subtitle}>Enter your email and we&apos;ll send you a reset link.</Text>
           </View>
 
-          {/* Form Section */}
+          {/* Form section */}
           <View style={styles.formSection}>
             <View style={styles.inputContainer}>
-              <Ionicons name="mail-outline" size={20} color="#2B383D" style={styles.inputIcon} />
+              <Ionicons name="mail-outline" size={20} color={colors.textSecondary} style={styles.inputIcon} />
               <TextInput
                 style={styles.input}
                 placeholder="Enter your registered email"
-                placeholderTextColor="#8A9BA8"
+                placeholderTextColor={colors.textSecondary}
                 onChangeText={setEmail}
                 value={email}
                 keyboardType="email-address"
@@ -84,15 +227,15 @@ export default function ForgotPasswordScreen() {
               />
             </View>
 
-            <TouchableOpacity style={styles.resetButton} onPress={handleReset}>
-              <Text style={styles.resetButtonText}>Send Reset Link</Text>
-              <Ionicons name="arrow-forward" size={20} color="#FAFAFA" style={styles.buttonIcon} />
+            <TouchableOpacity style={styles.resetButton} onPress={handleReset} activeOpacity={0.85}>
+              <Text style={styles.resetButtonText}>Send reset link</Text>
+              <Ionicons name="arrow-forward" size={20} color={colors.textOnPrimary} style={styles.buttonIcon} />
             </TouchableOpacity>
 
             <View style={styles.loginContainer}>
               <Text style={styles.loginText}>Remember your password? </Text>
               <TouchableOpacity onPress={() => router.push('/Login')}>
-                <Text style={styles.loginLink}>Sign In</Text>
+                <Text style={styles.loginLink}>Sign in</Text>
               </TouchableOpacity>
             </View>
           </View>
@@ -101,122 +244,3 @@ export default function ForgotPasswordScreen() {
     </KeyboardAvoidingView>
   );
 }
-
-const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    paddingHorizontal: width * 0.05,
-    paddingBottom: height * 0.05,
-    backgroundColor: '#FAFAFA',
-  },
-
-  // Header Section
-  headerSection: {
-    alignItems: 'center',
-    marginBottom: height * 0.04,
-    marginTop: height * 0.08,
-  },
-  backButton: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    flexDirection: 'row',
-    alignItems: 'center',
-  },
-  backText: {
-    fontSize: 16,
-    color: '#2B383D',
-    marginLeft: 5,
-  },
-  logoContainer: {
-    marginBottom: 20,
-  },
-  logoCircle: {
-    width: 80,
-    height: 80,
-    borderRadius: 40,
-    backgroundColor: '#2B383D',
-    justifyContent: 'center',
-    alignItems: 'center',
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.1,
-    shadowRadius: 8,
-    elevation: 5,
-  },
-  title: {
-    fontSize: 28,
-    fontWeight: 'bold',
-    color: '#2B383D',
-    textAlign: 'center',
-  },
-  subtitle: {
-    fontSize: 16,
-    color: '#8A9BA8',
-    textAlign: 'center',
-    marginTop: 8,
-  },
-
-  // Form Section
-  formSection: {
-    width: '100%',
-  },
-  inputContainer: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: '#FFFFFF',
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: '#E0E0E0',
-    marginBottom: 25,
-    paddingHorizontal: 15,
-  },
-  inputIcon: {
-    marginRight: 10,
-  },
-  input: {
-    flex: 1,
-    height: 50,
-    fontSize: 16,
-    color: '#2B383D',
-  },
-  resetButton: {
-    flexDirection: 'row',
-    justifyContent: 'center',
-    alignItems: 'center',
-    backgroundColor: '#2B383D',
-    borderRadius: 12,
-    paddingVertical: 15,
-    marginTop: 10,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.2,
-    shadowRadius: 8,
-    elevation: 5,
-  },
-  resetButtonText: {
-    color: '#FAFAFA',
-    fontSize: 16,
-    fontWeight: 'bold',
-    marginRight: 10,
-  },
-  buttonIcon: {
-    marginLeft: 5,
-  },
-  loginContainer: {
-    flexDirection: 'row',
-    justifyContent: 'center',
-    alignItems: 'center',
-    marginTop: height * 0.04,
-  },
-  loginText: {
-    fontSize: 14,
-    color: '#8A9BA8',
-  },
-  loginLink: {
-    fontSize: 14,
-    color: '#2B383D',
-    fontWeight: 'bold',
-    textDecorationLine: 'underline',
-  },
-});

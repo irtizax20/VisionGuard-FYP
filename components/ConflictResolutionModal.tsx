@@ -13,6 +13,7 @@ import { Ionicons } from '@expo/vector-icons';
 import OfflineSyncService, { ConflictData } from '../services/OfflineSyncService';
 
 import { useTheme } from '../hooks/useTheme';
+import { getGlassTokens } from '../constants/glass';
 
 interface ConflictResolutionModalProps {
   visible: boolean;
@@ -36,7 +37,11 @@ const ConflictResolutionModal: React.FC<ConflictResolutionModalProps> = ({
   onClose,
   onResolved,
 }) => {
-  const { colors, fonts, spacing } = useTheme();
+  const { colors, fonts, spacing, isDark, isHighContrast } = useTheme();
+  const glass = React.useMemo(
+    () => getGlassTokens(isDark, colors, isHighContrast),
+    [isDark, colors, isHighContrast],
+  );
   const [currentConflictIndex, setCurrentConflictIndex] = useState(0);
   const [fieldComparisons, setFieldComparisons] = useState<FieldComparison[]>([]);
   const [autoResolveEnabled, setAutoResolveEnabled] = useState(false);
@@ -213,11 +218,18 @@ const ConflictResolutionModal: React.FC<ConflictResolutionModalProps> = ({
       alignItems: 'center',
     },
     modalContent: {
-      backgroundColor: colors.background,
-      borderRadius: 16,
+      backgroundColor: glass.fillStrong,
+      borderRadius: 24,
+      borderWidth: 1,
+      borderColor: glass.border,
       padding: spacing.lg,
       width: '90%',
       maxHeight: '80%',
+      shadowColor: glass.shadowColor,
+      shadowOpacity: glass.shadowOpacity,
+      shadowRadius: glass.shadowRadius,
+      shadowOffset: glass.shadowOffset,
+      elevation: 10,
     },
     header: {
       flexDirection: 'row',
@@ -235,8 +247,10 @@ const ConflictResolutionModal: React.FC<ConflictResolutionModalProps> = ({
       flex: 1,
     },
     conflictInfo: {
-      backgroundColor: colors.cardBackground,
+      backgroundColor: glass.fill,
       borderRadius: 12,
+      borderWidth: 1,
+      borderColor: glass.border,
       padding: spacing.md,
       marginBottom: spacing.lg,
     },
@@ -266,8 +280,10 @@ const ConflictResolutionModal: React.FC<ConflictResolutionModalProps> = ({
       flexDirection: 'row',
       alignItems: 'center',
       justifyContent: 'space-between',
-      backgroundColor: colors.cardBackground,
+      backgroundColor: glass.fill,
       borderRadius: 12,
+      borderWidth: 1,
+      borderColor: glass.border,
       padding: spacing.md,
       marginBottom: spacing.lg,
     },
@@ -287,7 +303,7 @@ const ConflictResolutionModal: React.FC<ConflictResolutionModalProps> = ({
       flexDirection: 'row',
       alignItems: 'center',
       justifyContent: 'space-between',
-      backgroundColor: colors.cardBackground,
+      backgroundColor: glass.fill,
       padding: spacing.md,
     },
     fieldName: {
@@ -304,7 +320,7 @@ const ConflictResolutionModal: React.FC<ConflictResolutionModalProps> = ({
     },
     conflictBadgeText: {
       fontSize: fonts.small,
-      color: colors.surface,
+      color: colors.textOnPrimary,
       fontWeight: '600',
     },
     valueComparison: {
@@ -334,7 +350,7 @@ const ConflictResolutionModal: React.FC<ConflictResolutionModalProps> = ({
       fontSize: fonts.small,
       color: colors.text,
       fontFamily: 'monospace',
-      backgroundColor: colors.surface,
+      backgroundColor: glass.fillStrong,
       padding: spacing.sm,
       borderRadius: 8,
     },
@@ -342,7 +358,7 @@ const ConflictResolutionModal: React.FC<ConflictResolutionModalProps> = ({
       flexDirection: 'row',
       justifyContent: 'space-around',
       padding: spacing.md,
-      backgroundColor: colors.surface,
+      backgroundColor: glass.fill,
     },
     selectionButton: {
       paddingHorizontal: spacing.md,
@@ -360,7 +376,7 @@ const ConflictResolutionModal: React.FC<ConflictResolutionModalProps> = ({
       color: colors.textSecondary,
     },
     selectedButtonText: {
-      color: colors.surface,
+      color: colors.textOnPrimary,
       fontWeight: '600',
     },
     bulkActions: {
@@ -388,7 +404,7 @@ const ConflictResolutionModal: React.FC<ConflictResolutionModalProps> = ({
       textAlign: 'center',
     },
     primaryButtonText: {
-      color: colors.surface,
+      color: colors.textOnPrimary,
       fontWeight: '600',
     },
     navigation: {
@@ -402,8 +418,11 @@ const ConflictResolutionModal: React.FC<ConflictResolutionModalProps> = ({
       alignItems: 'center',
       paddingHorizontal: spacing.md,
       paddingVertical: spacing.sm,
-      borderRadius: 8,
-      backgroundColor: colors.cardBackground,
+      minHeight: 44,
+      borderRadius: 999,
+      backgroundColor: glass.fill,
+      borderWidth: 1,
+      borderColor: glass.border,
     },
     navButtonDisabled: {
       opacity: 0.5,
@@ -420,7 +439,7 @@ const ConflictResolutionModal: React.FC<ConflictResolutionModalProps> = ({
       <View style={styles.modalOverlay}>
         <View style={styles.modalContent}>
           <View style={styles.header}>
-            <Text style={styles.title}>Resolve Data Conflict</Text>
+            <Text style={styles.title}>Resolve data conflict</Text>
             <TouchableOpacity onPress={onClose}>
               <Ionicons name="close" size={24} color={colors.text} />
             </TouchableOpacity>
@@ -469,7 +488,7 @@ const ConflictResolutionModal: React.FC<ConflictResolutionModalProps> = ({
                   <Text style={styles.fieldName}>{field.field}</Text>
                   {field.isDifferent && (
                     <View style={styles.conflictBadge}>
-                      <Text style={styles.conflictBadgeText}>CONFLICT</Text>
+                      <Text style={styles.conflictBadgeText}>Conflict</Text>
                     </View>
                   )}
                 </View>
@@ -480,7 +499,7 @@ const ConflictResolutionModal: React.FC<ConflictResolutionModalProps> = ({
                       <View style={styles.valueSection}>
                         <View style={styles.valueHeader}>
                           <Ionicons name="phone-portrait" size={16} color={colors.primary} />
-                          <Text style={styles.valueHeaderText}>Local (Your Device)</Text>
+                          <Text style={styles.valueHeaderText}>Local (your device)</Text>
                         </View>
                         <Text style={styles.valueText} numberOfLines={3}>
                           {formatValue(field.localValue)}
@@ -512,7 +531,7 @@ const ConflictResolutionModal: React.FC<ConflictResolutionModalProps> = ({
                             field.selectedSource === 'local' && styles.selectedButtonText,
                           ]}
                         >
-                          Use Local
+                          Use local
                         </Text>
                       </TouchableOpacity>
 
@@ -529,7 +548,7 @@ const ConflictResolutionModal: React.FC<ConflictResolutionModalProps> = ({
                             field.selectedSource === 'server' && styles.selectedButtonText,
                           ]}
                         >
-                          Use Server
+                          Use server
                         </Text>
                       </TouchableOpacity>
 
@@ -546,7 +565,7 @@ const ConflictResolutionModal: React.FC<ConflictResolutionModalProps> = ({
                             field.selectedSource === 'merged' && styles.selectedButtonText,
                           ]}
                         >
-                          Smart Merge
+                          Smart merge
                         </Text>
                       </TouchableOpacity>
                     </View>
@@ -575,7 +594,7 @@ const ConflictResolutionModal: React.FC<ConflictResolutionModalProps> = ({
               disabled={resolving}
             >
               <Text style={[styles.bulkButtonText, styles.primaryButtonText]}>
-                {resolving ? 'Resolving...' : 'Resolve This Conflict'}
+                {resolving ? 'Resolving…' : 'Resolve this conflict'}
               </Text>
             </TouchableOpacity>
 
@@ -600,7 +619,7 @@ const ConflictResolutionModal: React.FC<ConflictResolutionModalProps> = ({
               onPress={() => resolveAllConflicts('use_local')}
               disabled={resolving}
             >
-              <Text style={styles.bulkButtonText}>Use All Local</Text>
+              <Text style={styles.bulkButtonText}>Use all local</Text>
             </TouchableOpacity>
 
             <TouchableOpacity
@@ -608,7 +627,7 @@ const ConflictResolutionModal: React.FC<ConflictResolutionModalProps> = ({
               onPress={() => resolveAllConflicts('use_server')}
               disabled={resolving}
             >
-              <Text style={styles.bulkButtonText}>Use All Server</Text>
+              <Text style={styles.bulkButtonText}>Use all server</Text>
             </TouchableOpacity>
           </View>
         </View>
