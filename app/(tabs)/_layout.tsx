@@ -1,15 +1,25 @@
 import { Ionicons } from '@expo/vector-icons';
 import { Tabs } from 'expo-router';
-import { View } from 'react-native';
+import { LinearGradient } from 'expo-linear-gradient';
+import { StyleSheet, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import ProtectedRoute from '../../components/ProtectedRoute';
+import { HapticTab } from '../../components/HapticTab';
+import TabBarBackground from '../../components/ui/TabBarBackground';
+import { getGlassTokens } from '../../constants/glass';
 import { useTheme } from '../../hooks/useTheme';
 import { useState, useEffect } from 'react';
 import { auth, db } from '../../firebase/firebaseConfig';
 import { doc, getDoc } from 'firebase/firestore';
 
+const TAB_BAR_CONTENT_HEIGHT = 64;
+const TAB_BAR_RADIUS = 28;
+
 export default function TabLayout() {
-  const { colors } = useTheme();
+  const { colors, isDark, isHighContrast } = useTheme();
+  const insets = useSafeAreaInsets();
   const [isParent, setIsParent] = useState(false);
+  const glass = getGlassTokens(isDark, colors, isHighContrast);
 
   useEffect(() => {
     const checkUserRole = async () => {
@@ -19,8 +29,14 @@ export default function TabLayout() {
           const userDoc = await getDoc(doc(db, 'user', user.uid));
           if (userDoc.exists()) {
             const data = userDoc.data();
-            // Show parent dashboard for adult categories
-            if (data.category && (data.category === '16-40' || data.category === '40+' || data.category === 'adult' || data.category === 'old')) {
+            // Show the parent dashboard for adult categories.
+            if (
+              data.category &&
+              (data.category === '16-40' ||
+                data.category === '40+' ||
+                data.category === 'adult' ||
+                data.category === 'old')
+            ) {
               setIsParent(true);
             }
           }
@@ -32,85 +48,97 @@ export default function TabLayout() {
     checkUserRole();
   }, []);
 
-// Configure tab navigator with themed styles and icons
   return (
     <ProtectedRoute>
       <Tabs
         screenOptions={({ route }) => ({
           headerShown: true,
+          headerTitleAlign: 'center',
+          headerShadowVisible: false,
           headerStyle: {
-            backgroundColor: colors.background,
+            backgroundColor: 'transparent',
           },
+          headerBackground: () => (
+            <LinearGradient
+              colors={glass.headerGradient}
+              start={{ x: 0, y: 0 }}
+              end={{ x: 1, y: 1 }}
+              style={[
+                StyleSheet.absoluteFill,
+                {
+                  borderBottomWidth: StyleSheet.hairlineWidth,
+                  borderBottomColor: colors.border,
+                },
+              ]}
+            />
+          ),
           headerTitleStyle: {
             color: colors.text,
+            fontSize: 17,
+            fontWeight: '700',
+            letterSpacing: -0.2,
           },
           headerTintColor: colors.text,
 
+          // A floating glass pill that still sits in the layout flow, so no
+          // screen content is hidden behind it. Safe-area maths stay here.
           tabBarStyle: {
-            height: 80,
-            paddingBottom: 5,
-            backgroundColor: colors.card,
-            borderTopColor: colors.border,
+            height: TAB_BAR_CONTENT_HEIGHT,
+            marginHorizontal: 16,
+            marginBottom: Math.max(insets.bottom, 8),
+            paddingTop: 6,
+            paddingBottom: 6,
+            borderRadius: TAB_BAR_RADIUS,
+            backgroundColor: 'transparent',
+            borderTopWidth: 0,
+            borderWidth: 0,
+            elevation: 0,
+            shadowColor: colors.shadow,
+            shadowOpacity: isDark ? 0.35 : 0.1,
+            shadowRadius: 18,
+            shadowOffset: { width: 0, height: 8 },
           },
-
+          tabBarBackground: () => <TabBarBackground />,
+          tabBarButton: (props) => <HapticTab {...props} />,
           tabBarItemStyle: {
-            marginTop: 10,
+            height: TAB_BAR_CONTENT_HEIGHT - 12,
+            paddingVertical: 0,
           },
-
           tabBarLabelStyle: {
-            fontSize: 12,
+            fontSize: 10.5,
             fontWeight: '600',
-            marginTop: 4,
+            letterSpacing: 0.1,
+            marginTop: 1,
+          },
+          tabBarIconStyle: {
+            marginTop: 0,
           },
 
           tabBarActiveTintColor: colors.primary,
-          tabBarInactiveTintColor: '#888888', // Medium grey for visibility on both dark/light modes
+          tabBarInactiveTintColor: colors.textSecondary,
 
-          // Add indicator for active tab
-          tabBarIndicatorStyle: {
-            backgroundColor: colors.primary,
-            height: 3,
-          },
+          tabBarIcon: ({ color, focused }) => {
+            let iconName: keyof typeof Ionicons.glyphMap = 'ellipse';
 
-          tabBarIcon: ({ color, size, focused }) => {
-            let iconName: any;
-
-            // Use filled icons when focused, outline when not
             if (route.name === 'Main') {
               iconName = focused ? 'home' : 'home-outline';
-            } else if (route.name === 'Report') {
-              iconName = focused ? 'document-text' : 'document-text-outline';
+            } else if (route.name === 'report') {
+              iconName = focused ? 'stats-chart' : 'stats-chart-outline';
             } else if (route.name === 'Setting') {
               iconName = focused ? 'settings' : 'settings-outline';
             } else if (route.name === 'ParentDashboard') {
-              iconName = focused ? 'shield' : 'shield-outline';
+              iconName = focused ? 'people' : 'people-outline';
             }
 
             return (
-              <>
-                {focused && (
-                  <View
-                    style={{
-                      position: 'absolute',
-                      top: -10,
-                      left: -20,
-                      right: -20,
-                      bottom: -25,
-                      backgroundColor: colors.primary + '15', // 15% opacity,
-                      borderRadius: 12,
-                    }}
-                  />
-                )}
-                <Ionicons
-                  name={iconName}
-                  size={focused ? size + 2 : size}
-                  color={color}
-                  style={{
-                    marginBottom: focused ? 2 : 0,
-                    zIndex: 1,
-                  }}
-                />
-              </>
+              <View
+                style={[
+                  styles.iconPill,
+                  { backgroundColor: focused ? colors.primarySoft : 'transparent' },
+                ]}
+              >
+                <Ionicons name={iconName} size={21} color={color} />
+              </View>
             );
           },
         })}
@@ -119,14 +147,14 @@ export default function TabLayout() {
           name="Main"
           options={{
             title: 'Home',
-            headerTitle: 'Vision Guard',
+            headerTitle: 'VisionGuard',
           }}
         />
         <Tabs.Screen
-          name="Report"
+          name="report"
           options={{
             title: 'Reports',
-            headerTitle: 'Eye Health Reports',
+            headerTitle: 'Eye health reports',
           }}
         />
         <Tabs.Screen
@@ -140,7 +168,7 @@ export default function TabLayout() {
           name="ParentDashboard"
           options={{
             title: 'Parent',
-            headerTitle: 'Parent Dashboard',
+            headerTitle: 'Parent dashboard',
             href: isParent ? ('/ParentDashboard' as any) : null,
           }}
         />
@@ -148,3 +176,13 @@ export default function TabLayout() {
     </ProtectedRoute>
   );
 }
+
+const styles = StyleSheet.create({
+  iconPill: {
+    width: 44,
+    height: 30,
+    borderRadius: 15,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+});
