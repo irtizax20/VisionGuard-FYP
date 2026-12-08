@@ -12,6 +12,7 @@ import {
 } from 'react-native';
 import { useTheme } from '../hooks/useTheme';
 import DailySummaryService, { DailyEyeHealthMetrics } from '../services/DailySummaryService';
+import { getGlassTokens } from '../constants/glass';
 
 const { width } = Dimensions.get('window');
 
@@ -22,7 +23,8 @@ interface DailySummaryCardProps {
 }
 // Daily Summary Card Component
 export function DailySummaryCard({ visible, onClose, date }: DailySummaryCardProps) {
-  const { colors, fonts, spacing, borderRadius } = useTheme();
+  const { colors, fonts, spacing, borderRadius, isDark, isHighContrast } = useTheme();
+  const glass = getGlassTokens(isDark, colors, isHighContrast);
   const [metrics, setMetrics] = useState<DailyEyeHealthMetrics | null>(null);
   const [loading, setLoading] = useState(true);
   const fadeAnim = new Animated.Value(0);
@@ -89,11 +91,18 @@ export function DailySummaryCard({ visible, onClose, date }: DailySummaryCardPro
       alignItems: 'center',
     },
     modalContent: {
-      backgroundColor: colors.background,
+      backgroundColor: glass.fillStrong,
       borderRadius: borderRadius.xl,
+      borderWidth: 1,
+      borderColor: glass.border,
       width: width * 0.9,
       maxHeight: '80%',
       padding: spacing.lg,
+      shadowColor: glass.shadowColor,
+      shadowOpacity: glass.shadowOpacity,
+      shadowRadius: glass.shadowRadius,
+      shadowOffset: glass.shadowOffset,
+      elevation: 12,
     },
     header: {
       flexDirection: 'row',
@@ -124,7 +133,9 @@ export function DailySummaryCard({ visible, onClose, date }: DailySummaryCardPro
     },
     scoreSection: {
       alignItems: 'center',
-      backgroundColor: colors.surface,
+      backgroundColor: glass.fill,
+      borderWidth: 1,
+      borderColor: glass.border,
       borderRadius: borderRadius.lg,
       padding: spacing.xl,
       marginBottom: spacing.lg,
@@ -158,7 +169,9 @@ export function DailySummaryCard({ visible, onClose, date }: DailySummaryCardPro
       marginBottom: spacing.lg,
     },
     metricCard: {
-      backgroundColor: colors.surface,
+      backgroundColor: glass.fill,
+      borderWidth: 1,
+      borderColor: glass.border,
       borderRadius: borderRadius.md,
       padding: spacing.md,
       width: '48%',
@@ -189,7 +202,9 @@ export function DailySummaryCard({ visible, onClose, date }: DailySummaryCardPro
       marginBottom: spacing.md,
     },
     recommendationCard: {
-      backgroundColor: colors.surface,
+      backgroundColor: glass.fill,
+      borderWidth: 1,
+      borderColor: glass.border,
       borderRadius: borderRadius.md,
       padding: spacing.md,
       marginBottom: spacing.sm,
@@ -222,7 +237,7 @@ export function DailySummaryCard({ visible, onClose, date }: DailySummaryCardPro
       <View style={styles.modalOverlay}>
         <Animated.View style={[styles.modalContent, { opacity: fadeAnim }]}>
           <View style={styles.header}>
-            <Text style={styles.title}>📊 Daily Eye Health Summary</Text>
+            <Text style={styles.title}>Daily eye health summary</Text>
             <TouchableOpacity style={styles.closeButton} onPress={onClose}>
               <Ionicons name="close" size={24} color={colors.text} />
             </TouchableOpacity>
@@ -257,39 +272,39 @@ export function DailySummaryCard({ visible, onClose, date }: DailySummaryCardPro
                 <Text style={[styles.scoreLabel, { color: getHealthScoreColor(metrics.healthScore) }]}>
                   {getHealthScoreLabel(metrics.healthScore)}
                 </Text>
-                <Text style={styles.scoreLabelText}>Eye Health Score</Text>
+                <Text style={styles.scoreLabelText}>Eye health score</Text>
               </View>
 
               {/* Metrics Grid */}
               <View style={styles.metricsGrid}>
                 <View style={styles.metricCard}>
-                  <Ionicons name="time" size={24} color={colors.primary} style={styles.metricIcon} />
+                  <Ionicons name="time-outline" size={24} color={colors.primary} style={styles.metricIcon} />
                   <Text style={styles.metricValue}>{formatScreenTime(metrics.screenTime)}</Text>
-                  <Text style={styles.metricLabel}>Screen Time</Text>
+                  <Text style={styles.metricLabel}>Screen time</Text>
                 </View>
 
                 <View style={styles.metricCard}>
-                  <Ionicons name="eye" size={24} color={colors.secondary} style={styles.metricIcon} />
+                  <Ionicons name="eye-outline" size={24} color={colors.secondary} style={styles.metricIcon} />
                   <Text style={styles.metricValue}>{metrics.estimatedBlinks.toLocaleString()}</Text>
-                  <Text style={styles.metricLabel}>Estimated Blinks</Text>
+                  <Text style={styles.metricLabel}>Estimated blinks</Text>
                 </View>
 
                 <View style={styles.metricCard}>
-                  <Ionicons name="pause-circle" size={24} color="#4CAF50" style={styles.metricIcon} />
+                  <Ionicons name="cafe-outline" size={24} color={colors.success} style={styles.metricIcon} />
                   <Text style={styles.metricValue}>{metrics.breaksTaken}</Text>
-                  <Text style={styles.metricLabel}>Breaks Taken</Text>
+                  <Text style={styles.metricLabel}>Breaks taken</Text>
                 </View>
 
                 <View style={styles.metricCard}>
-                  <Ionicons name="warning" size={24} color="#FF9800" style={styles.metricIcon} />
+                  <Ionicons name="warning-outline" size={24} color={colors.warning} style={styles.metricIcon} />
                   <Text style={styles.metricValue}>{metrics.eyeStrainEvents}</Text>
-                  <Text style={styles.metricLabel}>Strain Events</Text>
+                  <Text style={styles.metricLabel}>Strain events</Text>
                 </View>
               </View>
 
               {/* Recommendations */}
               <View style={styles.recommendationsSection}>
-                <Text style={styles.sectionTitle}>💡 Personalized Recommendations</Text>
+                <Text style={styles.sectionTitle}>Personalized recommendations</Text>
                 {metrics.recommendations.map((recommendation, index) => (
                   <View key={index} style={styles.recommendationCard}>
                     <Text style={styles.recommendationText}>{recommendation}</Text>
@@ -314,7 +329,8 @@ interface QuickSummaryProps {
 }
 
 export function QuickSummaryCard({ onPress }: QuickSummaryProps) {
-  const { colors, fonts, spacing, borderRadius } = useTheme();
+  const { colors, fonts, spacing, borderRadius, isDark, isHighContrast } = useTheme();
+  const glass = getGlassTokens(isDark, colors, isHighContrast);
   const [todayMetrics, setTodayMetrics] = useState<DailyEyeHealthMetrics | null>(null);
   const [loading, setLoading] = useState(true);
 
@@ -336,7 +352,7 @@ export function QuickSummaryCard({ onPress }: QuickSummaryProps) {
         estimatedBlinks: 8900,
         breaksTaken: 13,
         eyeStrainEvents: 0,
-        averageScreenDistance: 45,
+        averageScreenDistance: 35,
         healthScore: 59,
         recommendations: ['Take regular breaks', 'Follow 20-20-20 rule']
       });
@@ -346,12 +362,17 @@ export function QuickSummaryCard({ onPress }: QuickSummaryProps) {
 
   const styles = StyleSheet.create({
     container: {
-      backgroundColor: colors.surface,
+      backgroundColor: glass.fill,
       borderRadius: borderRadius.lg,
       padding: spacing.md,
       margin: spacing.md,
       borderWidth: 1,
-      borderColor: colors.border,
+      borderColor: glass.border,
+      shadowColor: glass.shadowColor,
+      shadowOpacity: glass.shadowOpacity,
+      shadowRadius: glass.shadowRadius,
+      shadowOffset: glass.shadowOffset,
+      elevation: 4,
     },
     header: {
       flexDirection: 'row',
@@ -438,7 +459,7 @@ export function QuickSummaryCard({ onPress }: QuickSummaryProps) {
   return (
     <TouchableOpacity style={styles.container} onPress={onPress} activeOpacity={0.7}>
       <View style={styles.header}>
-        <Text style={styles.title}>Today&apos;s Eye Health</Text>
+        <Text style={styles.title}>Today&apos;s eye health</Text>
         <Ionicons name="chevron-forward" size={20} color={colors.text} style={styles.expandIcon} />
       </View>
 
@@ -447,20 +468,20 @@ export function QuickSummaryCard({ onPress }: QuickSummaryProps) {
           <Text style={[styles.score, { color: getScoreColor(todayMetrics.healthScore) }]}>
             {todayMetrics.healthScore}
           </Text>
-          <Text style={styles.scoreLabel}>Health Score</Text>
+          <Text style={styles.scoreLabel}>Health score</Text>
         </View>
 
         <View style={styles.statsContainer}>
           <View style={styles.statRow}>
-            <Text style={styles.statLabel}>Screen Time</Text>
+            <Text style={styles.statLabel}>Screen time</Text>
             <Text style={styles.statValue}>{formatTime(todayMetrics.screenTime)}</Text>
           </View>
           <View style={styles.statRow}>
-            <Text style={styles.statLabel}>Breaks Taken</Text>
+            <Text style={styles.statLabel}>Breaks taken</Text>
             <Text style={styles.statValue}>{todayMetrics.breaksTaken}</Text>
           </View>
           <View style={styles.statRow}>
-            <Text style={styles.statLabel}>Strain Events</Text>
+            <Text style={styles.statLabel}>Strain events</Text>
             <Text style={styles.statValue}>{todayMetrics.eyeStrainEvents}</Text>
           </View>
         </View>

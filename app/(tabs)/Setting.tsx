@@ -3,11 +3,15 @@ import { router, useNavigation } from 'expo-router';
 import { EmailAuthProvider, reauthenticateWithCredential, signOut } from 'firebase/auth';
 import React, { useEffect, useState } from 'react';
 import * as IntentLauncher from 'expo-intent-launcher';
-import { Alert, BackHandler, Modal, ScrollView, StyleSheet, Switch, Text, TextInput, TouchableOpacity, View, Platform, Linking } from 'react-native';
+import { Alert, AppState, BackHandler, Modal, ScrollView, StyleSheet, Switch, Text, TextInput, TouchableOpacity, View, Platform, Linking } from 'react-native';
 import LogoutButton from '../../components/ui/LogoutButton';
+import { AmbientBackdrop } from '../../components/glass';
+import { getGlassTokens } from '../../constants/glass';
 import { auth } from '../../firebase/firebaseConfig';
 import { useThemeContext } from '../../hooks/ThemeContext';
 import { useTheme } from '../../hooks/useTheme';
+import DeviceAdminService from '../../services/DeviceAdminService';
+import EnforcedBreakService from '../../services/EnforcedBreakService';
 import NativeScreenTrackingService from '../../services/NativeScreenTrackingService';
 import ScreenTimeSyncService from '../../services/ScreenTimeSyncService';
 import TTSSettingsService from '../../services/TTSSettingsService';
@@ -16,7 +20,7 @@ import VisionGuardOverlayService from '../../services/VisionGuardOverlayService'
 // Settings Screen Component
 export default function SettingsScreen() {
   const nav = useNavigation();
-  const { colors, fonts, spacing, borderRadius, scaleFontSize } = useTheme();
+  const { colors, fonts, spacing, borderRadius, scaleFontSize, isDark, isHighContrast } = useTheme();
   const { settings, updateSetting, resetToDefaults } = useThemeContext();
   const [showResetConfirm, setShowResetConfirm] = useState(false);
   const [ttsLanguage, setTtsLanguage] = useState<'english' | 'urdu'>('english');
@@ -24,6 +28,8 @@ export default function SettingsScreen() {
   const [showExitModal, setShowExitModal] = useState(false);
   const [exitPassword, setExitPassword] = useState('');
   const [isExiting, setIsExiting] = useState(false);
+  const [isDemoMode, setIsDemoMode] = useState(false);
+  const [deviceAdminActive, setDeviceAdminActive] = useState(false);
 
   React.useLayoutEffect(() => {
     nav.setOptions({ headerRight: () => <LogoutButton /> });
@@ -32,6 +38,28 @@ export default function SettingsScreen() {
   // Load TTS language preference on mount
   useEffect(() => {
     loadTTSLanguage();
+    setIsDemoMode(EnforcedBreakService.getDemoMode());
+  }, []);
+
+  // Refresh device-admin status whenever the screen is focused or the user
+  // returns from the system activation screen.
+  useEffect(() => {
+    if (Platform.OS !== 'android') return;
+
+    const refreshAdminStatus = async () => {
+      try {
+        setDeviceAdminActive(await DeviceAdminService.isAdminActive());
+      } catch {
+        setDeviceAdminActive(false);
+      }
+    };
+
+    void refreshAdminStatus();
+    const subscription = AppState.addEventListener('change', (state) => {
+      if (state === 'active') void refreshAdminStatus();
+    });
+
+    return () => subscription.remove();
   }, []);
 
   const loadTTSLanguage = async () => {
@@ -48,7 +76,7 @@ export default function SettingsScreen() {
       await TTSSettingsService.setLanguagePreference(language);
       setTtsLanguage(language);
       Alert.alert(
-        'Language Updated',
+        'Language updated',
         `Voice alerts will now be in ${language === 'urdu' ? 'Urdu (اردو)' : 'English'}.`
       );
     } catch (error) {
@@ -66,7 +94,7 @@ export default function SettingsScreen() {
       // Success - voice is playing
     } catch (error: any) {
       Alert.alert(
-        'Voice Not Available',
+        'Voice not available',
         error.message || 'Unable to play test voice. Please check your device TTS settings.',
         [
           {
@@ -85,7 +113,7 @@ export default function SettingsScreen() {
 
   const handleResetSettings = () => {
     Alert.alert(
-      'Reset Settings',
+      'Reset settings',
       'Are you sure you want to reset all settings to default?',
       [
         { text: 'Cancel', style: 'cancel' },
@@ -131,19 +159,21 @@ export default function SettingsScreen() {
       setIsExiting(false);
       
       Alert.alert(
-        "Services Stopped", 
+        "Services stopped",
         "Vision Guard monitoring has been securely stopped.",
         [{ text: "Exit App", onPress: () => BackHandler.exitApp() }]
       );
       
     } catch (error: any) {
       setIsExiting(false);
-      Alert.alert("Authentication Failed", "Incorrect password. The app will continue monitoring.");
+      Alert.alert("Authentication failed", "Incorrect password. The app will continue monitoring.");
     }
   };
 
   // Create styles inside component to make them reactive to theme changes
-  const styles = React.useMemo(() => StyleSheet.create({
+  const styles = React.useMemo(() => {
+    const glass = getGlassTokens(isDark, colors, isHighContrast);
+    return StyleSheet.create({
     container: {
       flex: 1,
       backgroundColor: colors.background,
@@ -172,17 +202,17 @@ export default function SettingsScreen() {
       marginBottom: spacing.xl,
     },
     section: {
-      backgroundColor: colors.card,
+      backgroundColor: glass.fill,
       borderRadius: borderRadius.lg,
       padding: spacing.lg,
       marginBottom: spacing.md,
-      shadowColor: colors.shadow,
-      shadowOffset: { width: 0, height: 2 },
-      shadowOpacity: 0.1,
-      shadowRadius: 4,
-      elevation: 3,
+      shadowColor: glass.shadowColor,
+      shadowOffset: glass.shadowOffset,
+      shadowOpacity: glass.shadowOpacity,
+      shadowRadius: glass.shadowRadius,
+      elevation: 4,
       borderWidth: 1,
-      borderColor: colors.border,
+      borderColor: glass.border,
     },
     sectionHeader: {
       flexDirection: 'row',
@@ -218,9 +248,9 @@ export default function SettingsScreen() {
     },
     pickerContainer: {
       borderWidth: 1,
-      borderColor: colors.border,
+      borderColor: glass.border,
       borderRadius: borderRadius.sm,
-      backgroundColor: colors.surface,
+      backgroundColor: glass.fill,
       minWidth: 120,
     },
     picker: {
@@ -246,7 +276,7 @@ export default function SettingsScreen() {
       color: colors.text,
       textAlign: 'center',
       padding: spacing.md,
-      backgroundColor: colors.surface,
+      backgroundColor: glass.fill,
       borderRadius: borderRadius.sm,
       marginTop: spacing.sm,
     },
@@ -265,9 +295,9 @@ export default function SettingsScreen() {
       justifyContent: 'center',
       paddingVertical: spacing.md,
       paddingHorizontal: spacing.sm,
-      backgroundColor: colors.surface,
+      backgroundColor: glass.fill,
       borderRightWidth: 1,
-      borderRightColor: colors.border,
+      borderRightColor: glass.border,
     },
     activeButton: {
       backgroundColor: colors.primary,
@@ -297,11 +327,13 @@ export default function SettingsScreen() {
       padding: 20,
     },
     modalContent: {
-      backgroundColor: colors.card,
+      backgroundColor: glass.fillStrong,
       borderRadius: borderRadius.lg,
       padding: spacing.xl,
       width: '100%',
       maxWidth: 400,
+      borderWidth: 1,
+      borderColor: glass.border,
     },
     modalTitle: {
       fontSize: fonts.xlarge,
@@ -312,7 +344,8 @@ export default function SettingsScreen() {
     },
     modalInput: {
       borderWidth: 1,
-      borderColor: colors.border,
+      borderColor: glass.border,
+      backgroundColor: glass.fill,
       borderRadius: borderRadius.md,
       padding: spacing.md,
       fontSize: fonts.medium,
@@ -329,13 +362,15 @@ export default function SettingsScreen() {
       paddingHorizontal: spacing.lg,
       borderRadius: borderRadius.md,
     },
-  }), [colors, fonts, spacing, borderRadius]);
+    });
+  }, [colors, fonts, spacing, borderRadius, isDark, isHighContrast]);
 
   return (
     <ScrollView style={styles.container}>
+      <AmbientBackdrop />
       <View style={styles.header}>
         <Text style={styles.title}>Settings</Text>
-        <Text style={styles.subtitle}>Customize your Vision Guard experience</Text>
+        <Text style={styles.subtitle}>Customize your VisionGuard experience</Text>
       </View>
 
 
@@ -351,7 +386,7 @@ export default function SettingsScreen() {
           onPress={() => router.push('/profile-edit')}
         >
           <View style={{ flex: 1 }}>
-            <Text style={styles.settingLabel}>Edit Profile</Text>
+            <Text style={styles.settingLabel}>Edit profile</Text>
             <Text style={styles.settingDescription}>Update your personal information and password</Text>
           </View>
           <Ionicons name="chevron-forward" size={20} color={colors.textSecondary} />
@@ -397,7 +432,7 @@ export default function SettingsScreen() {
 
         <View style={[styles.settingItem, styles.lastSettingItem]}>
           <View style={{ flex: 1 }}>
-            <Text style={styles.settingLabel}>High Contrast</Text>
+            <Text style={styles.settingLabel}>High contrast</Text>
             <Text style={styles.settingDescription}>Increase contrast for better visibility</Text>
           </View>
         </View>
@@ -414,7 +449,7 @@ export default function SettingsScreen() {
             onPress={() => updateSetting('highContrast', true)}
           >
             <Ionicons name="contrast" size={16} color={settings.highContrast ? colors.background : colors.text} />
-            <Text style={[styles.optionButtonText, settings.highContrast && styles.activeButtonText]}>High Contrast</Text>
+            <Text style={[styles.optionButtonText, settings.highContrast && styles.activeButtonText]}>High contrast</Text>
           </TouchableOpacity>
         </View>
       </View>
@@ -428,7 +463,7 @@ export default function SettingsScreen() {
 
         <View style={styles.settingItem}>
           <View style={{ flex: 1 }}>
-            <Text style={styles.settingLabel}>Font Size</Text>
+            <Text style={styles.settingLabel}>Font size</Text>
             <Text style={styles.settingDescription}>Adjust text size for better readability</Text>
           </View>
         </View>
@@ -465,7 +500,7 @@ export default function SettingsScreen() {
 
         <View style={styles.settingItem}>
           <View style={{ flex: 1 }}>
-            <Text style={styles.settingLabel}>Sound Effects</Text>
+            <Text style={styles.settingLabel}>Sound effects</Text>
             <Text style={styles.settingDescription}>Enable app sounds and notifications</Text>
           </View>
           <View style={styles.switchContainer}>
@@ -480,7 +515,7 @@ export default function SettingsScreen() {
 
         <View style={[styles.settingItem, styles.lastSettingItem]}>
           <View style={{ flex: 1 }}>
-            <Text style={styles.settingLabel}>Voice Alerts</Text>
+            <Text style={styles.settingLabel}>Voice alerts</Text>
             <Text style={styles.settingDescription}>Enable voice notifications for eye care reminders</Text>
           </View>
           <View style={styles.switchContainer}>
@@ -498,12 +533,12 @@ export default function SettingsScreen() {
       <View style={styles.section}>
         <View style={styles.sectionHeader}>
           <Ionicons name="volume-high-outline" size={24} color={colors.primary} />
-          <Text style={styles.sectionTitle}>Voice Settings</Text>
+          <Text style={styles.sectionTitle}>Voice settings</Text>
         </View>
 
         <View style={styles.settingItem}>
           <View style={{ flex: 1 }}>
-            <Text style={styles.settingLabel}>Voice Language</Text>
+            <Text style={styles.settingLabel}>Voice language</Text>
             <Text style={styles.settingDescription}>Choose language for voice alerts</Text>
           </View>
         </View>
@@ -562,7 +597,7 @@ export default function SettingsScreen() {
             </View>
             <View style={{ flex: 1, marginLeft: spacing.md }}>
               <Text style={[styles.settingLabel, { fontWeight: '600' }]}>
-                {isTestingVoice ? 'Playing...' : 'Test Voice'}
+                {isTestingVoice ? 'Playing…' : 'Test voice'}
               </Text>
               <Text style={styles.settingDescription}>
                 {ttsLanguage === 'urdu' 
@@ -583,7 +618,7 @@ export default function SettingsScreen() {
       <View style={styles.section}>
         <View style={styles.sectionHeader}>
           <Ionicons name="help-circle-outline" size={24} color={colors.primary} />
-          <Text style={styles.sectionTitle}>Support & Help</Text>
+          <Text style={styles.sectionTitle}>Support and help</Text>
         </View>
 
         <TouchableOpacity
@@ -591,7 +626,7 @@ export default function SettingsScreen() {
           onPress={() => router.push('../SupportSystem')}
         >
           <View style={{ flex: 1 }}>
-            <Text style={styles.settingLabel}>Help Center</Text>
+            <Text style={styles.settingLabel}>Help center</Text>
             <Text style={styles.settingDescription}>FAQs, guides, and contact support</Text>
           </View>
           <Ionicons name="chevron-forward" size={20} color={colors.textSecondary} />
@@ -600,17 +635,17 @@ export default function SettingsScreen() {
 
 
       <TouchableOpacity style={styles.resetButton} onPress={handleResetSettings}>
-        <Text style={styles.resetButtonText}>Reset All Settings</Text>
+        <Text style={styles.resetButtonText}>Reset all settings</Text>
       </TouchableOpacity>
       
       {/* Background Monitoring Toggle for testing/convenience */}
       <View style={styles.section}>
         <View style={styles.sectionHeader}>
           <Ionicons name="shield-checkmark" size={24} color={colors.primary} />
-          <Text style={styles.sectionTitle}>Vision Guard Service</Text>
+          <Text style={styles.sectionTitle}>Monitoring service</Text>
         </View>
         <TouchableOpacity
-          style={[styles.settingItem, styles.lastSettingItem]}
+          style={styles.settingItem}
           onPress={async () => {
              try {
                 await VisionGuardOverlayService.startOverlayService();
@@ -618,12 +653,12 @@ export default function SettingsScreen() {
              } catch (e: any) {
                 if (e.message && e.message.includes("SYSTEM_ALERT_WINDOW")) {
                   Alert.alert(
-                    "Permission Required",
-                    "Vision Guard needs 'Display over other apps' permission to run in the background. Please enable it in Settings.",
+                    "Permission required",
+                    "VisionGuard needs 'Display over other apps' permission to run in the background. Please enable it in Settings.",
                     [
                       { text: "Cancel", style: "cancel" },
                       { 
-                        text: "Open Settings", 
+                        text: "Open settings", 
                         onPress: () => {
                           if (Platform.OS === 'android') {
                             IntentLauncher.startActivityAsync('android.settings.action.MANAGE_OVERLAY_PERMISSION');
@@ -639,29 +674,168 @@ export default function SettingsScreen() {
           }}
         >
           <View style={{ flex: 1 }}>
-            <Text style={styles.settingLabel}>Start Background Overlay</Text>
+            <Text style={styles.settingLabel}>Start background overlay</Text>
             <Text style={styles.settingDescription}>Enable floating icon monitoring</Text>
           </View>
           <Ionicons name="play" size={20} color={colors.textSecondary} />
         </TouchableOpacity>
+
+        {/* Developer / Presentation Mode */}
+        <View style={styles.settingItem}>
+          <View style={{ flex: 1, marginRight: 12 }}>
+            <Text style={styles.settingLabel}>Presentation demo mode</Text>
+            <Text style={styles.settingDescription}>
+              Trigger a 30-second enforced rest after 2 minutes of continuous use instead of the standard 2 hours
+            </Text>
+          </View>
+          <Switch
+            value={isDemoMode}
+            onValueChange={async (val) => {
+              await EnforcedBreakService.setDemoMode(val);
+              await VisionGuardOverlayService.setDemoMode(val);
+              setIsDemoMode(val);
+              Alert.alert(
+                'Demo Mode ' + (val ? 'Enabled' : 'Disabled'),
+                val
+                  ? 'Continuous usage timer will now enforce blackout after 2 minutes of screen usage, and background service will trigger 2-minute fatigue rest alerts.'
+                  : 'Reverted to the standard 2 hours of continuous use and a 5 minute rest.'
+              );
+            }}
+            trackColor={{ false: colors.border, true: colors.secondary }}
+            thumbColor={colors.card}
+          />
+        </View>
+
+        {/* Immediate Test Trigger */}
+        <TouchableOpacity
+          style={[styles.settingItem, styles.lastSettingItem]}
+          onPress={() => {
+            Alert.alert(
+              'Test blackout overlay',
+              'Do you want to immediately simulate screen blackout now?',
+              [
+                { text: 'Cancel', style: 'cancel' },
+                {
+                  text: 'Trigger Now',
+                  onPress: () => EnforcedBreakService.triggerBlackout(),
+                },
+              ]
+            );
+          }}
+        >
+          <View style={{ flex: 1 }}>
+            <Text style={styles.settingLabel}>Trigger the rest screen now</Text>
+            <Text style={styles.settingDescription}>Instantly demo the calming 5-minute eye rest screen</Text>
+          </View>
+          <Ionicons name="flash-outline" size={20} color={colors.secondary} />
+        </TouchableOpacity>
       </View>
+
+      {Platform.OS === 'android' && (
+        <View style={styles.section}>
+          <View style={styles.sectionHeader}>
+            <Ionicons name="lock-closed-outline" size={24} color={colors.primary} />
+            <Text style={styles.sectionTitle}>Eye rest protection</Text>
+          </View>
+
+          <View style={styles.settingItem}>
+            <View style={{ flex: 1, marginRight: spacing.md }}>
+              <Text style={styles.settingLabel}>Device administrator</Text>
+              <Text style={styles.settingDescription}>
+                {deviceAdminActive
+                  ? 'Active. VisionGuard can lock this phone when a mandatory rest starts or a guardian locks the device.'
+                  : 'Not enabled. Allow VisionGuard to lock this phone during enforced rests and guardian locks.'}
+              </Text>
+            </View>
+            <Ionicons
+              name={deviceAdminActive ? 'checkmark-circle' : 'ellipse-outline'}
+              size={24}
+              color={deviceAdminActive ? colors.primary : colors.textSecondary}
+            />
+          </View>
+
+          <TouchableOpacity
+            style={[styles.settingItem, !deviceAdminActive && styles.lastSettingItem]}
+            onPress={async () => {
+              const launched = deviceAdminActive
+                ? await DeviceAdminService.openAdminSettings()
+                : await DeviceAdminService.requestAdmin();
+
+              if (!launched) {
+                Alert.alert(
+                  'Not available',
+                  'Device administrator controls are only available in the Android app.'
+                );
+                return;
+              }
+
+              Alert.alert(
+                deviceAdminActive ? 'Manage device administrator' : 'Enable device administrator',
+                deviceAdminActive
+                  ? 'Turn VisionGuard off under Device admin apps to revoke access.'
+                  : 'Tap Activate on the next screen, then return here. The status refreshes automatically.'
+              );
+            }}
+          >
+            <View style={{ flex: 1 }}>
+              <Text style={styles.settingLabel}>
+                {deviceAdminActive ? 'Manage device administrator' : 'Enable device administrator'}
+              </Text>
+              <Text style={styles.settingDescription}>
+                Uses only the force-lock and screen-watch policies. It cannot erase data or change your password.
+              </Text>
+            </View>
+            <Ionicons name="chevron-forward" size={20} color={colors.textSecondary} />
+          </TouchableOpacity>
+
+          {deviceAdminActive && (
+            <TouchableOpacity
+              style={[styles.settingItem, styles.lastSettingItem]}
+              onPress={() => {
+                Alert.alert(
+                  'Lock screen now?',
+                  'This tests the guardian lock and enforced-rest lock. You will need to unlock your phone to continue.',
+                  [
+                    { text: 'Cancel', style: 'cancel' },
+                    {
+                      text: 'Lock now',
+                      style: 'destructive',
+                      onPress: () => {
+                        void DeviceAdminService.lockDevice();
+                      },
+                    },
+                  ]
+                );
+              }}
+            >
+              <View style={{ flex: 1 }}>
+                <Text style={styles.settingLabel}>Lock screen now</Text>
+                <Text style={styles.settingDescription}>
+                  Test the same lock used by guardian controls and mandatory breaks
+                </Text>
+              </View>
+              <Ionicons name="lock-closed" size={20} color={colors.secondary} />
+            </TouchableOpacity>
+          )}
+        </View>
+      )}
 
       <TouchableOpacity
         style={[styles.resetButton, { backgroundColor: '#FF3B30', marginTop: 10 }]}
         activeOpacity={0.8}
         onPress={() => { setShowExitModal(true); setExitPassword(''); }}
       >
-        <Text style={[styles.resetButtonText, { color: '#FFFFFF' }]}>Secure Close App</Text>
+        <Text style={[styles.resetButtonText, { color: '#FFFFFF' }]}>Close app securely</Text>
       </TouchableOpacity>
 
       <TouchableOpacity
         style={[styles.resetButton, { backgroundColor: colors.primary }]}
         activeOpacity={0.8}
         onPress={() => {
-          Alert.alert('Logout', 'Are you sure you want to logout?', [
+          Alert.alert('Log out?', 'Are you sure you want to log out?', [
             { text: 'Cancel', style: 'cancel' },
             {
-              text: 'Logout',
+              text: 'Log out',
               style: 'destructive',
               onPress: async () => {
                 try {
@@ -703,12 +877,12 @@ export default function SettingsScreen() {
           ]);
         }}
       >
-        <Text style={[styles.resetButtonText, { color: colors.background }]}>Logout</Text>
+        <Text style={[styles.resetButtonText, { color: colors.background }]}>Log out</Text>
       </TouchableOpacity>
       <Modal visible={showExitModal} transparent animationType="fade">
         <View style={styles.modalContainer}>
           <View style={styles.modalContent}>
-            <Text style={styles.modalTitle}>Secure Close</Text>
+            <Text style={styles.modalTitle}>Close app securely</Text>
             <Text style={[styles.settingDescription, { marginBottom: 20, textAlign: 'center' }]}>
               Please enter your account password to securely stop monitoring and exit.
             </Text>
@@ -734,7 +908,7 @@ export default function SettingsScreen() {
                 disabled={isExiting}
               >
                 <Text style={{ color: '#FFF', fontWeight: 'bold' }}>
-                  {isExiting ? "Verifying..." : "Stop & Exit"}
+                  {isExiting ? 'Verifying…' : 'Stop and exit'}
                 </Text>
               </TouchableOpacity>
             </View>

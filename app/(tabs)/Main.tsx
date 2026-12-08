@@ -1,1059 +1,937 @@
 import { Ionicons } from '@expo/vector-icons';
-import AsyncStorage from '@react-native-async-storage/async-storage';
-import * as Notifications from 'expo-notifications';
 import { useNavigation, useRouter } from 'expo-router';
-import { onAuthStateChanged, signOut } from 'firebase/auth';
+import { onAuthStateChanged } from 'firebase/auth';
 import { doc, getDoc } from 'firebase/firestore';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, AppState, Dimensions, Platform, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import {
+  Alert,
+  AppState,
+  Platform,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TouchableOpacity,
+  View,
+} from 'react-native';
+import { getGlassTokens } from '../../constants/glass';
+import AriaWelcome from '../../components/AriaWelcome';
+import AssistantAvatar from '../../components/AssistantAvatar';
+import ContinuousUseCard from '../../components/ContinuousUseCard';
+import LiveMonitoringCard from '../../components/LiveMonitoringCard';
+import { AmbientBackdrop, GlassIcon, GlassSurface } from '../../components/glass';
 import LogoutButton from '../../components/ui/LogoutButton';
+import { useMonitoring } from '../../contexts/MonitoringContext';
+import { useRewards } from '../../contexts/RewardsContext';
 import { useScreenTime } from '../../contexts/ScreenTimeContext';
 import { auth, db } from '../../firebase/firebaseConfig';
 import { useTheme } from '../../hooks/useTheme';
+import FatigueAnalysisService, {
+  FatigueAnalysisResult,
+} from '../../services/FatigueAnalysisService';
+import EyeHealthHistoryService, { DaySummary } from '../../services/EyeHealthHistoryService';
 import NativeScreenTrackingService from '../../services/NativeScreenTrackingService';
-const { width } = Dimensions.get('window');
-// Home Screen Component
-function HomeScreen() {
+
+interface UserProfile {
+  name: string;
+  screenTimeLimitEnabled: boolean;
+  screenTimeLimitHours: number;
+  category: string;
+}
+
+const TIPS = [
+  {
+    icon: 'eye-outline' as const,
+    title: 'Follow the 20-20-20 rule',
+    body: 'Every 20 minutes, look at something 20 feet away for 20 seconds to relax your focusing muscles.',
+  },
+  {
+    icon: 'water-outline' as const,
+    title: 'Blink on purpose',
+    body: 'Screen focus cuts blink rate by more than half. A few slow, complete blinks rewet the eye surface.',
+  },
+  {
+    icon: 'sunny-outline' as const,
+    title: 'Match the room',
+    body: 'Keep screen brightness close to the ambient light. A screen that is much brighter than the room causes glare.',
+  },
+  {
+    icon: 'resize-outline' as const,
+    title: 'Hold the distance',
+    body: 'Keep the screen about an arm’s length away and slightly below eye level to reduce strain.',
+  },
+  {
+    icon: 'moon-outline' as const,
+    title: 'Protect sleep',
+    body: 'Dim screens and stop focused work well before bed. Late bright light can disturb sleep quality.',
+  },
+];
+
+function formatDisplayName(fullName: string): string {
+  if (!fullName || fullName.trim() === '') return 'there';
+  const words = fullName.trim().split(' ').filter(Boolean);
+  if (words.length === 0) return 'there';
+  if (words.length === 1) return words[0];
+  if (words.length === 2) return words[0];
+  return words[1];
+}
+
+function greetingForHour(hour: number): string {
+  if (hour < 12) return 'Good morning';
+  if (hour < 17) return 'Good afternoon';
+  return 'Good evening';
+}
+
+function fatigueLabel(level: FatigueAnalysisResult['fatigueLevel']): string {
+  if (level === 'fatigued') return 'High strain';
+  if (level === 'mild_strain') return 'Mild strain';
+  return 'Low strain';
+}
+
+export default function HomeScreen() {
   const nav = useNavigation();
   const router = useRouter();
-  const { colors, fonts, spacing, borderRadius, isDark } = useTheme();
+  const { colors, fonts, spacing, borderRadius, isDark, isHighContrast } = useTheme();
   const { screenTimeSeconds, isTracking, formattedTime, refreshScreenTime } = useScreenTime();
+  const { state: rewardState, level } = useRewards();
+  const { snapshot: monitorSnapshot, live: monitorLive } = useMonitoring();
 
-  // State for user data
-  const [userName, setUserName] = useState('User');
+  const [profile, setProfile] = useState<UserProfile>({
+    name: '',
+    screenTimeLimitEnabled: false,
+    screenTimeLimitHours: 8,
+    category: 'adult',
+  });
   const [loading, setLoading] = useState(true);
+  const [todaySummary, setTodaySummary] = useState<DaySummary | null>(null);
 
+  const scrollRef = useRef<ScrollView>(null);
 
-  // Auto-sliding carousel state and refs
-  const [currentTipIndex, setCurrentTipIndex] = useState(0);
-  const scrollViewRef = useRef<ScrollView>(null);
-  const slideInterval = useRef<any>(null);
-
-  // Carousel state
-  const [currentCarouselIndex, setCurrentCarouselIndex] = useState(0); // Start at index 0 (first real item)
-  const carouselRef = useRef<ScrollView>(null);
-  const isScrolling = useRef(false);
-  const [isInitialized, setIsInitialized] = useState(false);
-  const carouselAutoSlideInterval = useRef<any>(null);
-
-  // Carousel configuration - one card at a time, centered
-  const CARD_WIDTH = width * 0.8; // Card takes 80% of screen
-  const SIDE_PADDING = (width - CARD_WIDTH) / 2; // Padding to center card
-
-  // Carousel data
-  const carouselData = [
-    {
-      id: 1,
-      title: "20-20-20 Rule",
-      subtitle: "Every 20 min, look 20 feet away for 20 sec",
-      description: "Reduce eye strain with this proven technique",
-      backgroundColor: '#4A90E2',
-      icon: "eye-outline",
-    },
-    {
-      id: 2,
-      title: "Blink More Often",
-      subtitle: "Keep your eyes naturally moist",
-      description: "Conscious blinking prevents dry eyes",
-      backgroundColor: '#50C878',
-      icon: "water-outline",
-    },
-    {
-      id: 3,
-      title: "Screen Brightness",
-      subtitle: "Match your surroundings",
-      description: "Proper lighting reduces eye fatigue",
-      backgroundColor: '#FF8C42',
-      icon: "sunny-outline",
-    },
-    {
-      id: 4,
-      title: "Take Breaks",
-      subtitle: "Step away from screens regularly",
-      description: "Give your eyes complete rest every hour",
-      backgroundColor: '#9B59B6',
-      icon: "pause-circle-outline",
-    },
-    {
-      id: 5,
-      title: "Eye Exercises",
-      subtitle: "Strengthen your eye muscles",
-      description: "Simple movements for better focus",
-      backgroundColor: '#E74C3C',
-      icon: "fitness-outline",
-    },
-    {
-      id: 6,
-      title: "Proper Lighting",
-      subtitle: "Reduce screen contrast",
-      description: "Ambient lighting protects your vision",
-      backgroundColor: '#F39C12',
-      icon: "bulb-outline",
-    },
-  ];
-
-  // Create extended data for infinite scroll (duplicate last item at start and first item at end)
-  const extendedCarouselData = React.useMemo(() => {
-    if (carouselData.length === 0) return [];
-    const lastItem = { ...carouselData[carouselData.length - 1], id: `${carouselData[carouselData.length - 1].id}-start` };
-    const firstItem = { ...carouselData[0], id: `${carouselData[0].id}-end` };
-    return [lastItem, ...carouselData, firstItem];
-  }, [carouselData]);
-
-  // Eye health tips data
-  const eyeHealthTips = [
-    {
-      id: 1,
-      title: "20-20-20 Rule",
-      description: "Every 20 minutes, look at something 20 feet away for 20 seconds",
-      icon: "eye-outline",
-      color: colors.primary,
-    },
-    {
-      id: 2,
-      title: "Blink More Often",
-      description: "Remember to blink regularly to keep your eyes moist and refreshed",
-      icon: "water-outline",
-      color: colors.secondary,
-    },
-    {
-      id: 3,
-      title: "Adjust Screen Brightness",
-      description: "Match your screen brightness to your surroundings to reduce strain",
-      icon: "sunny-outline",
-      color: '#FF9500',
-    },
-    {
-      id: 4,
-      title: "Take Regular Breaks",
-      description: "Step away from screens every hour to give your eyes a complete rest",
-      icon: "pause-circle-outline",
-      color: '#34C759',
-    },
-    {
-      id: 5,
-      title: "Proper Lighting",
-      description: "Use adequate ambient lighting to reduce contrast between screen and surroundings",
-      icon: "bulb-outline",
-      color: '#FF6B35',
-    },
-  ];
-
-  // Helper function to format display name
-  const formatDisplayName = React.useCallback((fullName: string): string => {
-    if (!fullName || fullName.trim() === '') return 'User';
-
-    const words = fullName.trim().split(' ').filter(word => word.length > 0);
-
-    if (words.length === 0) return 'User';
-    if (words.length === 1) return words[0]; // Single word
-    if (words.length === 2) return words[0]; // Two words - return first
-    if (words.length >= 3) return words[1]; // Three or more words - return middle (second)
-
-    return words[0]; // Fallback
+  // The eye score is derived from the same measured samples that power the
+  // report: blink rate, distance, proximity alerts, drowsiness and screen time.
+  // It is not a cosmetic formula based only on a timer.
+  useEffect(() => {
+    let cancelled = false;
+    const load = async () => {
+      try {
+        const summary = await EyeHealthHistoryService.getToday();
+        if (!cancelled) setTodaySummary(summary);
+      } catch {
+        // Reports fall back to the "not measured" state below.
+      }
+    };
+    void load();
+    const unsubscribe = EyeHealthHistoryService.subscribe(() => {
+      void load();
+    });
+    const interval = setInterval(load, 15_000);
+    return () => {
+      cancelled = true;
+      unsubscribe();
+      clearInterval(interval);
+    };
   }, []);
 
   React.useLayoutEffect(() => {
     nav.setOptions({ headerRight: () => <LogoutButton /> });
   }, [nav]);
 
-  // Check and request Usage Access permission with retry mechanism
+  // ── Usage-access permission flow ─────────────────────────────────────────
+  // Missing usage access never blocks sign-in. The app stays fully usable and
+  // the prompt can be dismissed; screen-time tracking simply starts later once
+  // the permission is granted.
   useEffect(() => {
-    let permissionCheckCount = 0;
-    const MAX_PERMISSION_CHECKS = 4;
-    let appStateSubscription: any = null;
+    if (Platform.OS !== 'android') return;
+
+    let cancelled = false;
+    let prompted = false;
 
     const checkUsagePermission = async () => {
-      if (Platform.OS !== 'android') return;
-
       try {
-        // Safely get status with fallback
-        let status;
-        try {
-          status = await NativeScreenTrackingService.getStatus();
-        } catch (statusError) {
-          console.error('❌ Failed to get native tracking status:', statusError);
-          // Return early with safe defaults to prevent crash
-          return;
-        }
-        
-        if (!status) {
-          console.error('❌ Native tracking status is null/undefined');
-          return;
-        }
-        
-        // Request Usage Access if not granted
+        const status = await NativeScreenTrackingService.getStatus();
+        if (!status || cancelled) return;
+
         if (!status.hasUsageAccess) {
-          permissionCheckCount++;
-          console.log(`📊 Requesting Usage Access permission (Attempt ${permissionCheckCount}/${MAX_PERMISSION_CHECKS})...`);
-          
-          if (permissionCheckCount >= MAX_PERMISSION_CHECKS) {
-            // Max attempts reached - logout user
-            console.log('⚠️ Max permission attempts reached. Logging out user...');
-            
-            Alert.alert(
-              'Permission Required',
-              'Data Usage Access permission is required to track your screen time. You will be logged out.',
-              [
-                {
-                  text: 'OK',
-                  onPress: async () => {
-                    try {
-                      await AsyncStorage.removeItem('faceVerificationCompleted');
-                      await signOut(auth);
-                      router.replace('/(auth)/Login');
-                    } catch (error) {
-                      console.error('❌ Error during logout:', error);
-                      router.replace('/(auth)/Login');
-                    }
-                  }
-                }
-              ]
-            );
-            
-            // Cleanup listener
-            if (appStateSubscription) {
-              appStateSubscription.remove();
-            }
-            return;
-          }
-          
-          await NativeScreenTrackingService.openUsageAccessSettings();
-        } else {
-          // Permission granted - start tracking if not already running
-          console.log('✅ Usage Access permission granted');
-          
-          if (!status.isTracking) {
-            console.log('🚀 Starting native screen time tracking...');
-            await NativeScreenTrackingService.startTracking();
-            console.log('✅ Screen time tracking started');
-          }
-          
-          // Cleanup listener after permission is granted and tracking started
-          if (appStateSubscription) {
-            appStateSubscription.remove();
-          }
+          if (prompted) return;
+          prompted = true;
+          Alert.alert(
+            'Screen time permission',
+            'Allow usage access so VisionGuard can measure screen time and time your eye breaks. You can keep using the app without it.',
+            [
+              { text: 'Not now', style: 'cancel' },
+              {
+                text: 'Open settings',
+                onPress: () => {
+                  void NativeScreenTrackingService.openUsageAccessSettings();
+                },
+              },
+            ],
+          );
+          return;
         }
 
-        // Request Battery Optimization exemption if not granted (safely)
-        try {
-          if (status && !status.isIgnoringBatteryOpt) {
-            console.log('🔋 Requesting Battery Optimization exemption...');
-            await NativeScreenTrackingService.requestIgnoreBatteryOptimizations();
-          }
-        } catch (batteryError) {
-          console.warn('⚠️ Battery optimization request failed (non-critical):', batteryError);
-          // Non-critical error, don't crash
+        if (!status.isTracking) {
+          await NativeScreenTrackingService.startTracking();
         }
       } catch (error) {
-        console.error('❌ Error checking permissions:', error);
-        // Don't crash the app - log and continue
+        console.warn('Usage-access check failed (non-critical):', error);
       }
     };
 
-    // Initial check
-    checkUsagePermission();
+    void checkUsagePermission();
 
-    // Listen for app state changes to re-check permission when user returns
-    appStateSubscription = AppState.addEventListener('change', async (nextAppState) => {
-      if (nextAppState === 'active' && permissionCheckCount < MAX_PERMISSION_CHECKS) {
-        // Only re-check if permission hasn't been granted yet
-        try {
-          const status = await NativeScreenTrackingService.getStatus();
-          if (!status?.hasUsageAccess) {
-            console.log('🔄 App became active, re-checking permission...');
-            checkUsagePermission();
-          } else {
-            // Permission already granted, cleanup listener
-            if (appStateSubscription) {
-              appStateSubscription.remove();
-            }
-          }
-        } catch (error) {
-          console.error('❌ Error checking status on app state change:', error);
-        }
+    const subscription = AppState.addEventListener('change', nextState => {
+      if (nextState === 'active') {
+        void checkUsagePermission();
       }
     });
 
     return () => {
-      if (appStateSubscription) {
-        appStateSubscription.remove();
-      }
+      cancelled = true;
+      subscription.remove();
     };
-  }, []); // Run once when component mounts
+  }, []);
 
-  // Fetch user data from Firebase
+  // ── Profile + limits ──────────────────────────────────────────────────────
   useEffect(() => {
-    const unsubscribe = onAuthStateChanged(auth, async (user) => {
-      if (user) {
-        try {
-          // First try to get the display name from auth
-          if (user.displayName) {
-            setUserName(formatDisplayName(user.displayName));
-          } else {
-            // If no display name, try to get from Firestore
+    const unsubscribe = onAuthStateChanged(auth, async user => {
+      try {
+        if (user) {
+          let name = user.displayName ?? '';
+          let screenTimeLimitEnabled = false;
+          let screenTimeLimitHours = 8;
+          let category = 'adult';
+
+          try {
             const userDoc = await getDoc(doc(db, 'user', user.uid));
             if (userDoc.exists()) {
-              const userData = userDoc.data();
-              const name = userData.name || userData.displayName || user.email?.split('@')[0] || 'User';
-              setUserName(formatDisplayName(name));
-            } else {
-              // Fallback to email username or 'User'
-              const name = user.email?.split('@')[0] || 'User';
-              setUserName(formatDisplayName(name));
+              const data = userDoc.data();
+              name = data.name || data.displayName || name;
+              screenTimeLimitEnabled = Boolean(data.screenTimeLimitEnabled);
+              screenTimeLimitHours = Number(data.screenTimeLimitHours) || 8;
+              category = data.category || 'adult';
             }
+          } catch (error) {
+            console.warn('Could not load profile:', error);
           }
-        } catch (error) {
-          console.log('Error fetching user data:', error);
-          const fallbackName = user.email?.split('@')[0] || 'User';
-          setUserName(formatDisplayName(fallbackName));
+
+          if (!name) name = user.email?.split('@')[0] ?? '';
+          setProfile({
+            name: formatDisplayName(name),
+            screenTimeLimitEnabled,
+            screenTimeLimitHours,
+            category,
+          });
         }
-      } else {
-        setUserName('User');
+      } finally {
+        setLoading(false);
       }
-      setLoading(false);
     });
 
     return unsubscribe;
-  }, [formatDisplayName]);
-
-  // Initialize infinite carousel position
-  useEffect(() => {
-    if (carouselRef.current && !isInitialized && extendedCarouselData.length > 0) {
-      // Start at the first real item (index 1 in extended array)
-      setTimeout(() => {
-        carouselRef.current?.scrollTo({
-          x: width, // Scroll to the first real item
-          animated: false,
-        });
-        setIsInitialized(true);
-      }, 100);
-    }
-  }, [extendedCarouselData.length, isInitialized]);
-
-  // Auto-scroll carousel every 5 seconds
-  useEffect(() => {
-    if (!isInitialized) return;
-
-    const startCarouselAutoScroll = () => {
-      carouselAutoSlideInterval.current = setInterval(() => {
-        setCurrentCarouselIndex((prevIndex) => {
-          const nextIndex = (prevIndex + 1) % carouselData.length;
-          
-          // Scroll to next card (add 1 because of duplicate item at start)
-          if (carouselRef.current && !isScrolling.current) {
-            carouselRef.current.scrollTo({
-              x: (nextIndex + 1) * width,
-              animated: true,
-            });
-          }
-          
-          return nextIndex;
-        });
-      }, 5000); // Auto-scroll every 5 seconds
-    };
-
-    startCarouselAutoScroll();
-
-    return () => {
-      if (carouselAutoSlideInterval.current) {
-        clearInterval(carouselAutoSlideInterval.current);
-      }
-    };
-  }, [isInitialized, carouselData.length]);
-
-  // Handle infinite scroll for carousel
-  const handleCarouselMomentumScrollEnd = useCallback((event: any) => {
-    if (isScrolling.current) return;
-
-    const offsetX = event.nativeEvent.contentOffset.x;
-    const index = Math.round(offsetX / width);
-
-    // Clear and restart auto-scroll timer when user manually scrolls
-    if (carouselAutoSlideInterval.current) {
-      clearInterval(carouselAutoSlideInterval.current);
-    }
-
-    // Handle infinite loop transitions
-    if (index === 0) {
-      // At duplicate last item (beginning of extended array), jump to real last item
-      isScrolling.current = true;
-      setTimeout(() => {
-        carouselRef.current?.scrollTo({
-          x: carouselData.length * width, // Position of real last item
-          animated: false,
-        });
-        setCurrentCarouselIndex(carouselData.length - 1);
-        isScrolling.current = false;
-      }, 10);
-    } else if (index === extendedCarouselData.length - 1) {
-      // At duplicate first item (end of extended array), jump to real first item
-      isScrolling.current = true;
-      setTimeout(() => {
-        carouselRef.current?.scrollTo({
-          x: width, // Position of real first item
-          animated: false,
-        });
-        setCurrentCarouselIndex(0);
-        isScrolling.current = false;
-      }, 10);
-    } else {
-      // Normal scroll - update the current index
-      const realIndex = index - 1; // Adjust for the duplicate item at the beginning
-      if (realIndex >= 0 && realIndex < carouselData.length) {
-        setCurrentCarouselIndex(realIndex);
-      }
-    }
-
-    // Restart auto-scroll timer after 2 seconds of user interaction
-    setTimeout(() => {
-      carouselAutoSlideInterval.current = setInterval(() => {
-        setCurrentCarouselIndex((prevIndex) => {
-          const nextIndex = (prevIndex + 1) % carouselData.length;
-          
-          if (carouselRef.current && !isScrolling.current) {
-            carouselRef.current.scrollTo({
-              x: (nextIndex + 1) * width,
-              animated: true,
-            });
-          }
-          
-          return nextIndex;
-        });
-      }, 5000);
-    }, 2000);
-  }, [carouselData.length, extendedCarouselData.length]);
-
-  // Handle scroll events during scrolling (not at the end)
-  const handleCarouselScroll = useCallback((event: any) => {
-    if (isScrolling.current) return;
-
-    const offsetX = event.nativeEvent.contentOffset.x;
-    const index = Math.round(offsetX / width);
-
-    // Only update index for normal positions (not at edges where infinite loop happens)
-    if (index > 0 && index < extendedCarouselData.length - 1) {
-      const realIndex = index - 1;
-      if (realIndex >= 0 && realIndex < carouselData.length && realIndex !== currentCarouselIndex) {
-        setCurrentCarouselIndex(realIndex);
-      }
-    }
-  }, [carouselData.length, currentCarouselIndex, extendedCarouselData.length]);
-
-  // Memoized scroll function to prevent recreations
-  const scrollToTip = useCallback((nextIndex: number) => {
-    if (scrollViewRef.current) {
-      scrollViewRef.current.scrollTo({
-        x: nextIndex * (width * 0.8 + 16), // card width + margin
-        animated: true,
-      });
-    }
-  }, [width]);
-
-  // Auto-sliding carousel effect
-  useEffect(() => {
-    const startAutoSlide = () => {
-      slideInterval.current = setInterval(() => {
-        setCurrentTipIndex((prevIndex) => {
-          const nextIndex = (prevIndex + 1) % eyeHealthTips.length;
-          scrollToTip(nextIndex);
-          return nextIndex;
-        });
-      }, 4000) as unknown as NodeJS.Timeout; // Auto-slide every 4 seconds
-    };
-
-    startAutoSlide();
-
-    return () => {
-      if (slideInterval.current) {
-        clearInterval(slideInterval.current);
-      }
-    };
-  }, [eyeHealthTips.length, scrollToTip]);
-
-  // Handle manual scroll
-  const handleScroll = useCallback((event: any) => {
-    const offsetX = event.nativeEvent.contentOffset.x;
-    const index = Math.round(offsetX / (width * 0.8 + 16));
-
-    if (index !== currentTipIndex && index >= 0 && index < eyeHealthTips.length) {
-      setCurrentTipIndex(index);
-
-      // Clear and restart the auto-slide timer when user manually scrolls
-      if (slideInterval.current) {
-        clearInterval(slideInterval.current);
-      }
-
-      setTimeout(() => {
-        slideInterval.current = setInterval(() => {
-          setCurrentTipIndex((prevIndex) => {
-            const nextIndex = (prevIndex + 1) % eyeHealthTips.length;
-            scrollToTip(nextIndex);
-            return nextIndex;
-          });
-        }, 4000) as unknown as NodeJS.Timeout;
-      }, 2000) as unknown as NodeJS.Timeout; // Restart auto-slide after 2 seconds
-    }
-  }, [currentTipIndex, eyeHealthTips.length, scrollToTip, width]);
-
-  // Mock data for demonstration
-  const eyeStrainLevel = "Moderate";
-
-  // Voice test handler: Native implementation handles this automatically
-  const handleVoiceTest = useCallback(async () => {
-    try {
-      // Ask notification permission if needed
-      const perm = await Notifications.getPermissionsAsync();
-      if (perm.status !== 'granted') {
-        await Notifications.requestPermissionsAsync();
-      }
-
-      // Fire a local notification immediately
-      await Notifications.scheduleNotificationAsync({
-        content: {
-          title: '🔊 Voice Test',
-          body: 'Voice alerts are handled natively by Kotlin service.',
-        },
-        trigger: null,
-      });
-
-      console.log('✅ Test notification sent - Voice alerts run in native Kotlin service');
-    } catch (e) {
-      console.log('Voice test failed:', e);
-    }
   }, []);
 
-  // Memoize menu items to prevent recreation on every render
-  const menuItems = useMemo<{ icon: string; label: string; onPress: () => void }[]>(() => [
-    // TODO: Add custom screen time tracker here when ready
-    // Removed: Screen Time and Daily Summary (old tracking system removed)
-    // { icon: 'phone-portrait-outline', label: 'Screen Time', onPress: () => router.push('/screen-time') },
-    // { icon: 'analytics', label: 'Daily Summary', onPress: () => router.push('/daily-summary') },
-  ], [router]);
+  // ── Live fatigue estimate ─────────────────────────────────────────────────
+  const [fatigueData, setFatigueData] = useState<FatigueAnalysisResult>(() =>
+    FatigueAnalysisService.getAnalysis(Math.floor(screenTimeSeconds / 60)),
+  );
 
-  // Create styles inside component to make them reactive to theme changes
-  const styles = React.useMemo(() => StyleSheet.create({
-    container: {
-      flex: 1,
-      paddingHorizontal: width * 0.05,
-      backgroundColor: colors.background,
-    },
-    header: {
-      paddingTop: spacing.lg,
-      paddingBottom: spacing.lg,
-    },
-    greeting: {
-      fontWeight: 'bold',
-      color: colors.text,
-      fontSize: fonts.xxlarge,
-    },
-    welcomeMessage: {
-      marginTop: spacing.xs,
-      color: colors.textSecondary,
-      fontSize: fonts.medium,
-    },
-    card: {
-      borderRadius: borderRadius.lg,
-      padding: spacing.lg,
-      marginBottom: spacing.xl,
-      shadowColor: colors.shadow,
-      shadowOffset: { width: 0, height: 4 },
-      shadowOpacity: 0.1,
-      shadowRadius: 10,
-      elevation: 5,
-      borderWidth: 1,
-      backgroundColor: colors.card,
-      borderColor: colors.border,
-    },
-    cardTitle: {
-      fontWeight: '600',
-      marginBottom: spacing.md,
-      color: colors.text,
-      fontSize: fonts.large,
-    },
-    progressContainer: {
-      height: 12,
-      borderRadius: 6,
-      overflow: 'hidden',
-      backgroundColor: colors.border,
-    },
-    progressBar: {
-      height: '100%',
-      backgroundColor: colors.primary,
-    },
-    progressText: {
-      marginTop: spacing.sm,
-      textAlign: 'right',
-      fontWeight: '500',
-      color: colors.text,
-      fontSize: fonts.medium,
-    },
-    infoCardsContainer: {
-      flexDirection: 'row',
-      justifyContent: 'space-between',
-      marginBottom: spacing.xl,
-    },
-    infoCard: {
-      borderRadius: borderRadius.md,
-      padding: spacing.md,
-      alignItems: 'center',
-      width: '48%',
-      shadowColor: colors.shadow,
-      shadowOffset: { width: 0, height: 2 },
-      shadowOpacity: 0.08,
-      shadowRadius: 6,
-      elevation: 3,
-      borderWidth: 1,
-      backgroundColor: colors.card,
-      borderColor: colors.border,
-    },
-    infoCardLabel: {
-      marginTop: spacing.sm,
-      fontWeight: '500',
-      color: colors.textSecondary,
-      fontSize: fonts.small,
-    },
-    infoCardValue: {
-      fontWeight: 'bold',
-      marginTop: spacing.xs,
-      color: colors.text,
-      fontSize: fonts.medium,
-    },
-    gridContainer: {
-      flexDirection: 'row',
-      flexWrap: 'wrap',
-      justifyContent: 'space-between',
-    },
-    gridItem: {
-      width: (width * 0.9) / 2 - 10, // 2 items per row with spacing
-      borderRadius: borderRadius.lg,
-      padding: spacing.lg,
-      alignItems: 'center',
-      marginBottom: spacing.lg,
-      shadowColor: colors.shadow,
-      shadowOffset: { width: 0, height: 2 },
-      shadowOpacity: 0.08,
-      shadowRadius: 8,
-      elevation: 4,
-      borderWidth: 1,
-      backgroundColor: colors.card,
-      borderColor: colors.border,
-    },
-    iconCircle: {
-      width: 60,
-      height: 60,
-      borderRadius: 30,
-      justifyContent: 'center',
-      alignItems: 'center',
-      marginBottom: spacing.md,
-      backgroundColor: colors.primary,
-    },
-    gridLabel: {
-      fontWeight: '500',
-      textAlign: 'center',
-      color: colors.text,
-      fontSize: fonts.medium,
-    },
-    quickActionsContainer: {
-      flexDirection: 'row',
-      justifyContent: 'space-between',
-      marginTop: spacing.sm,
-      marginBottom: spacing.xxl,
-    },
-    quickActionButton: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      paddingHorizontal: spacing.lg,
-      paddingVertical: spacing.md,
-      borderRadius: 25,
-      width: '100%',
-      justifyContent: 'center',
-      shadowColor: colors.shadow,
-      shadowOffset: { width: 0, height: 2 },
-      shadowOpacity: 0.1,
-      shadowRadius: 4,
-      elevation: 3,
-    },
-    quickActionText: {
-      fontWeight: '600',
-      marginLeft: spacing.sm,
-      fontSize: fonts.medium,
-    },
-    // Tab bars styles
-    tabContainer: {
-      flexDirection: 'row',
-      backgroundColor: colors.surface,
-      borderRadius: borderRadius.lg,
-      padding: spacing.xs,
-      marginVertical: spacing.md,
-    },
-    tabButton: {
-      flex: 1,
-      flexDirection: 'row',
-      alignItems: 'center',
-      justifyContent: 'center',
-      paddingVertical: spacing.sm,
-      paddingHorizontal: spacing.md,
-      borderRadius: borderRadius.md,
-      backgroundColor: 'transparent',
-    },
-    activeTabButton: {
-      backgroundColor: colors.primary,
-    },
-    tabText: {
-      fontSize: fonts.small,
-      color: colors.text,
-      marginLeft: spacing.xs,
-      fontWeight: '500',
-    },
-    activeTabText: {
-      color: colors.background,
-      fontWeight: '600',
-    },
-    suggestionContainer: {
-      marginBottom: spacing.lg,
-    },
-    suggestionCard: {
-      backgroundColor: colors.card,
-      borderRadius: borderRadius.md,
-      padding: spacing.md,
-      marginBottom: spacing.sm,
-      shadowColor: colors.shadow,
-      shadowOffset: { width: 0, height: 2 },
-      shadowOpacity: 0.05,
-      shadowRadius: 4,
-      elevation: 2,
-      borderWidth: 1,
-      borderColor: colors.border,
-    },
-    suggestionHeader: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      marginBottom: spacing.sm,
-    },
-    suggestionTitle: {
-      fontSize: fonts.medium,
-      fontWeight: '600',
-      color: colors.text,
-      marginLeft: spacing.sm,
-    },
-    suggestionText: {
-      fontSize: fonts.small,
-      color: colors.textSecondary,
-      lineHeight: 18,
-    },
+  useEffect(() => {
+    const updateFatigue = () => {
+      const minutes = Math.floor(screenTimeSeconds / 60);
+      setFatigueData(FatigueAnalysisService.getAnalysis(minutes));
+    };
+    updateFatigue();
+    const interval = setInterval(updateFatigue, 10000);
+    return () => clearInterval(interval);
+  }, [screenTimeSeconds]);
 
-    // Carousel styles
+  // ── Derived daily score ───────────────────────────────────────────────────
+  const liveBlinkRate =
+    monitorLive && (monitorSnapshot?.blinkRate ?? -1) > 0 ? monitorSnapshot!.blinkRate : null;
+  const liveFatigue =
+    monitorLive && monitorSnapshot ? monitorSnapshot.fatigueScore : null;
+  const liveDistance =
+    monitorLive && (monitorSnapshot?.distanceCm ?? -1) > 0 ? monitorSnapshot!.distanceCm : null;
+  const effectiveFatigue = liveFatigue ?? fatigueData.fatigueScore;
 
-    carouselContainer: {
-      marginTop: spacing.lg,
-      marginBottom: spacing.xl,
-    },
-    carouselHeader: {
-      flexDirection: 'row',
-      justifyContent: 'space-between',
-      alignItems: 'center',
-      marginBottom: spacing.md,
-      paddingHorizontal: spacing.xs,
-    },
-    carouselTitle: {
-      fontSize: fonts.large,
-      fontWeight: '600',
-      color: colors.text,
-    },
-    carouselScrollView: {
-      marginBottom: spacing.sm,
-    },
-    tipCard: {
-      width: width * 0.8,
-      backgroundColor: colors.card,
-      borderRadius: borderRadius.lg,
-      padding: spacing.lg,
-      marginRight: 16,
-      shadowColor: colors.shadow,
-      shadowOffset: { width: 0, height: 4 },
-      shadowOpacity: 0.1,
-      shadowRadius: 10,
-      elevation: 5,
-      borderWidth: 1,
-      borderColor: colors.border,
-    },
-    tipCardHeader: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      marginBottom: spacing.md,
-    },
-    tipIconContainer: {
-      width: 50,
-      height: 50,
-      borderRadius: 25,
-      justifyContent: 'center',
-      alignItems: 'center',
-      marginRight: spacing.md,
-    },
-    tipTitle: {
-      fontSize: fonts.large,
-      fontWeight: '600',
-      color: colors.text,
-      flex: 1,
-    },
-    tipDescription: {
-      fontSize: fonts.medium,
-      color: colors.textSecondary,
-      lineHeight: 22,
-    },
-    paginationContainer: {
-      flexDirection: 'row',
-      justifyContent: 'center',
-      alignItems: 'center',
-      marginTop: spacing.sm,
-    },
-    paginationDot: {
-      width: 8,
-      height: 8,
-      borderRadius: 4,
-      marginHorizontal: 4,
-    },
-    paginationDotActive: {
-      backgroundColor: colors.primary,
-    },
-    paginationDotInactive: {
-      backgroundColor: colors.border,
-    },
+  const usageLimitSeconds = profile.screenTimeLimitHours * 3600;
+  const measuredScore = todaySummary?.hasData ? todaySummary.healthScore : null;
+  const eyeScore = measuredScore ?? 0;
+  const scoreTone =
+    measuredScore === null
+      ? colors.textSecondary
+      : eyeScore >= 80
+        ? colors.success
+        : eyeScore >= 55
+          ? colors.warning
+          : colors.error;
+  const scoreLabel =
+    measuredScore === null
+      ? 'Not measured yet'
+      : eyeScore >= 80
+        ? 'Good'
+        : eyeScore >= 55
+          ? 'Fair'
+          : 'Needs rest';
 
-    // Carousel slide - full width for one card at a time
-    carouselSlide: {
-      width: width,
-      justifyContent: 'center',
-      alignItems: 'flex-start',
-      paddingLeft: width * 0.05,
-      paddingRight: width * 0.15,
-    },
-    // Carousel card
-    carouselCard: {
-      width: CARD_WIDTH,
-      height: 200,
-      borderRadius: borderRadius.lg,
-      padding: spacing.lg,
-      justifyContent: 'center',
-      alignItems: 'center',
-      shadowColor: colors.shadow,
-      shadowOffset: { width: 0, height: 4 },
-      shadowOpacity: 0.15,
-      shadowRadius: 12,
-      elevation: 8,
-    },
-    carouselCardTitle: {
-      fontSize: fonts.large,
-      fontWeight: '700',
-      color: 'white',
-      marginTop: spacing.sm,
-      textAlign: 'center',
-    },
-    carouselCardSubtitle: {
-      fontSize: fonts.small,
-      color: 'rgba(255, 255, 255, 0.85)',
-      marginTop: spacing.xs,
-      textAlign: 'center',
-    },
-    carouselPagination: {
-      flexDirection: 'row',
-      justifyContent: 'center',
-      alignItems: 'center',
-      marginTop: spacing.md,
-    },
-    carouselDot: {
-      width: 8,
-      height: 8,
-      borderRadius: 4,
-      marginHorizontal: 4,
-    },
-    carouselDotActive: {
-      backgroundColor: colors.primary,
-      width: 20,
-    },
-    carouselDotInactive: {
-      backgroundColor: colors.border,
-    },
-  }), [colors, fonts, spacing, borderRadius, CARD_WIDTH, SIDE_PADDING]);
+  const careItems = useMemo(
+    () => [
+      {
+        key: 'break',
+        icon: 'timer-outline' as const,
+        title: 'Take a 20-20-20 break',
+        subtitle: 'Look 20 feet away for 20 seconds',
+        route: '/rest-break',
+        done: rewardState.todayActions.includes('break'),
+        points: 20,
+      },
+      {
+        key: 'eye_exercise',
+        icon: 'fitness-outline' as const,
+        title: 'Complete an eye exercise',
+        subtitle: 'Guided routine for focus and moisture',
+        route: '/eye-exercise',
+        done: rewardState.todayActions.includes('eye_exercise'),
+        points: 15,
+      },
+      {
+        key: 'blink_test',
+        icon: 'scan-outline' as const,
+        title: 'Run a blink & distance check',
+        subtitle: 'Measure blink rate and screen distance',
+        route: '/blink-test',
+        done: rewardState.todayActions.includes('blink_test'),
+        points: 10,
+      },
+      {
+        key: 'screen_limit',
+        icon: 'phone-portrait-outline' as const,
+        title: 'Stay inside your screen-time goal',
+        subtitle: `${profile.screenTimeLimitHours}h daily goal`,
+        route: null,
+        done: screenTimeSeconds <= usageLimitSeconds,
+        points: 0,
+      },
+    ],
+    [profile.screenTimeLimitHours, rewardState.todayActions, screenTimeSeconds, usageLimitSeconds],
+  );
+
+  const quickActions = useMemo(
+    () => [
+      {
+        icon: 'compass-outline' as const,
+        title: 'Care activities',
+        subtitle: 'Exercises, resets and eye checks',
+        route: '/activities',
+      },
+      {
+        icon: 'medkit-outline' as const,
+        title: 'Nearby eye doctors',
+        subtitle: 'Clinics, timings and directions',
+        route: '/eye-doctors',
+      },
+      {
+        icon: 'document-text-outline' as const,
+        title: 'Eye health report',
+        subtitle: 'Daily and weekly trends',
+        route: '/report',
+      },
+      {
+        icon: 'camera-outline' as const,
+        title: 'Capture an eye image',
+        subtitle: 'Save a photo for your history',
+        route: '/manual-eye-capture',
+      },
+    ],
+    [],
+  );
+
+  const dayTip = useMemo(() => {
+    const dayIndex = Math.floor(Date.now() / 86_400_000) % TIPS.length;
+    return TIPS[dayIndex];
+  }, []);
+
+  const handleRefresh = useCallback(() => {
+    void refreshScreenTime();
+  }, [refreshScreenTime]);
+
+  const dateLabel = new Date().toLocaleDateString('en-US', {
+    weekday: 'long',
+    month: 'short',
+    day: 'numeric',
+  });
+
+  const glass = getGlassTokens(isDark, colors, isHighContrast);
+  const glassShadow = {
+    shadowColor: glass.shadowColor,
+    shadowOpacity: glass.shadowOpacity,
+    shadowRadius: glass.shadowRadius,
+    shadowOffset: glass.shadowOffset,
+    elevation: isDark ? 3 : 5,
+  } as const;
 
   return (
     <ScrollView
-      style={styles.container}
-      removeClippedSubviews={true}
+      ref={scrollRef}
+      style={[styles.container, { backgroundColor: colors.background }]}
+      contentContainerStyle={styles.content}
       showsVerticalScrollIndicator={false}
     >
-      <View style={styles.header}>
-        <Text style={styles.greeting}>Hello, {userName}!</Text>
-        <Text style={styles.welcomeMessage}>Let&apos;s take care of your eyes today.</Text>
+      <AmbientBackdrop />
 
-        {/* Horizontal Carousel */}
-        <View style={styles.carouselContainer}>
-          <ScrollView
-            ref={carouselRef}
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            snapToInterval={width}
-            snapToAlignment="start"
-            decelerationRate="fast"
-            scrollEventThrottle={16}
-            bounces={false}
-            pagingEnabled={true}
-            disableIntervalMomentum={true}
-            onScroll={handleCarouselScroll}
-            onMomentumScrollEnd={handleCarouselMomentumScrollEnd}
-          >
-            {extendedCarouselData.map((item, index) => (
-              <View key={item.id} style={styles.carouselSlide}>
-                <View style={[
-                  styles.carouselCard,
-                  { backgroundColor: item.backgroundColor }
-                ]}>
-                  <Ionicons name={item.icon as any} size={28} color="white" />
-                  <Text style={styles.carouselCardTitle}>{item.title}</Text>
-                  <Text style={styles.carouselCardSubtitle}>{item.subtitle}</Text>
-                </View>
-              </View>
-            ))}
-          </ScrollView>
-
-          {/* Pagination Dots */}
-          <View style={styles.carouselPagination}>
-            {carouselData.map((_, index) => (
-              <View
-                key={index}
-                style={[
-                  styles.carouselDot,
-                  index === currentCarouselIndex ? styles.carouselDotActive : styles.carouselDotInactive
-                ]}
-              />
-            ))}
-          </View>
+      {/* Greeting + assistant entry */}
+      <View style={styles.topRow}>
+        <View style={styles.topText}>
+          <Text style={[styles.greeting, { color: colors.text, fontSize: fonts.xxlarge }]}>
+            {greetingForHour(new Date().getHours())},{' '}
+            {loading ? '…' : profile.name || 'there'}
+          </Text>
+          <Text style={[styles.date, { color: colors.textSecondary }]}>{dateLabel}</Text>
         </View>
+        <TouchableOpacity
+          onPress={() => router.push('/assistant' as never)}
+          style={[
+            styles.assistantButton,
+            { backgroundColor: glass.fillStrong, borderColor: glass.border },
+            glassShadow,
+          ]}
+          accessibilityLabel="Open Aria, your eye care assistant"
+        >
+          <View style={[styles.assistantDot, { backgroundColor: colors.primary }]}>
+            <Ionicons name="sparkles" size={18} color={colors.textOnPrimary} />
+          </View>
+        </TouchableOpacity>
       </View>
 
-
-
-      {/* Screen Time Tracker Card */}
-      <View style={styles.card}>
-        <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: spacing.md }}>
-          <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-            <Ionicons name="phone-portrait-outline" size={24} color={colors.primary} style={{ marginRight: spacing.sm }} />
-            <Text style={styles.cardTitle}>Screen Time Today</Text>
+      {/* Daily eye health hero */}
+      <GlassSurface
+        variant="hero"
+        gradientColors={glass.heroGradient}
+        blur={false}
+        style={styles.heroShell}
+        contentStyle={styles.hero}
+      >
+        <View style={styles.heroTopRow}>
+          <Text style={[styles.heroEyebrow, { color: colors.textOnPrimary }]}>
+            Daily eye health
+          </Text>
+          <View style={styles.heroStatus}>
+            <View
+              style={[
+                styles.heroStatusDot,
+                { backgroundColor: isTracking ? colors.textOnPrimary : colors.warning },
+              ]}
+            />
+            <Text style={[styles.heroStatusText, { color: colors.textOnPrimary }]}>
+              {isTracking ? 'Monitoring' : 'Paused'}
+            </Text>
           </View>
+        </View>
+
+        <View style={styles.heroScoreRow}>
+          <Text style={[styles.heroScore, { color: colors.textOnPrimary }]}>
+            {measuredScore === null ? '--' : eyeScore}
+            <Text style={[styles.heroScoreMax, { color: colors.textOnPrimary }]}>/100</Text>
+          </Text>
+          <View style={styles.heroScoreMeta}>
+            <Text style={[styles.heroLabel, { color: colors.textOnPrimary }]}>{scoreLabel}</Text>
+            <Text style={[styles.heroLevel, { color: colors.textOnPrimary }]}>
+              {fatigueLabel(fatigueData.fatigueLevel)}
+            </Text>
+          </View>
+        </View>
+
+        <View style={[styles.heroTrack, { backgroundColor: 'rgba(255,255,255,0.24)' }]}>
+          <View
+            style={[
+              styles.heroTrackFill,
+              {
+                backgroundColor: colors.textOnPrimary,
+                width: `${measuredScore ?? 0}%` as `${number}%`,
+              },
+            ]}
+          />
+        </View>
+
+        <Text style={[styles.heroRecommendation, { color: colors.textOnPrimary }]}>
+          {fatigueData.recommendation}
+        </Text>
+
+        <View style={styles.heroActions}>
           <TouchableOpacity
-            onPress={refreshScreenTime}
-            style={{
-              backgroundColor: colors.primary,
-              paddingHorizontal: 12,
-              paddingVertical: 8,
-              borderRadius: borderRadius.md,
-              flexDirection: 'row',
-              alignItems: 'center',
-            }}
+            onPress={() => router.push('/blink-test' as never)}
+            style={[styles.heroPrimary, { backgroundColor: colors.surface }]}
+            activeOpacity={0.85}
           >
-            <Ionicons name="refresh" size={18} color="#FFFFFF" />
+            <Text style={[styles.heroPrimaryText, { color: colors.primary }]}>Start eye check</Text>
+          </TouchableOpacity>
+          <TouchableOpacity
+            onPress={() => router.push('/report' as never)}
+            style={[styles.heroSecondary, { borderColor: 'rgba(255,255,255,0.45)' }]}
+            activeOpacity={0.8}
+          >
+            <Text style={[styles.heroSecondaryText, { color: colors.textOnPrimary }]}>
+              View report
+            </Text>
           </TouchableOpacity>
         </View>
-        <View style={{ alignItems: 'center', paddingVertical: spacing.lg }}>
-          <Text style={{ fontSize: fonts.xxxlarge, fontWeight: 'bold', color: colors.text }}>
-            {formattedTime}
+      </GlassSurface>
+
+      {/* Real-time background monitoring */}
+      <LiveMonitoringCard />
+
+      {/* Continuous-use clock that drives the enforced rest */}
+      <ContinuousUseCard />
+
+      {/* Quick stats */}
+      <View style={styles.statsGrid}>
+        <GlassSurface
+          variant="card"
+          blur={false}
+          style={styles.statCard}
+          contentStyle={styles.statCardContent}
+        >
+          <View style={styles.statHeader}>
+            <GlassIcon name="phone-portrait-outline" size={15} color={colors.primary} />
+            <TouchableOpacity
+              onPress={handleRefresh}
+              accessibilityLabel="Refresh screen time"
+              hitSlop={10}
+            >
+              <Ionicons name="refresh" size={15} color={colors.textSecondary} />
+            </TouchableOpacity>
+          </View>
+          <Text style={[styles.statValue, { color: colors.text }]}>{formattedTime}</Text>
+          <Text style={[styles.statLabel, { color: colors.textSecondary }]}>Screen time today</Text>
+        </GlassSurface>
+
+        <GlassSurface
+          variant="card"
+          blur={false}
+          style={styles.statCard}
+          contentStyle={styles.statCardContent}
+        >
+          <GlassIcon name="speedometer-outline" size={15} color={colors.secondary} />
+          <Text style={[styles.statValue, { color: colors.text }]}>
+            {liveBlinkRate ?? fatigueData.estimatedBlinkRate}
+            <Text style={[styles.statUnit, { color: colors.textSecondary }]}> /min</Text>
           </Text>
-          <Text style={{ fontSize: fonts.small, color: colors.textSecondary, marginTop: spacing.xs }}>
-            24/7 Tracking Active
+          <Text style={[styles.statLabel, { color: colors.textSecondary }]}>
+            {liveBlinkRate ? 'Blink rate · live' : 'Blink rate · estimate'}
           </Text>
+        </GlassSurface>
+
+        <GlassSurface
+          variant="card"
+          blur={false}
+          style={styles.statCard}
+          contentStyle={styles.statCardContent}
+        >
+          <GlassIcon name="eye-outline" size={15} color={scoreTone} />
+          <Text style={[styles.statValue, { color: scoreTone }]}>
+            {Math.round(effectiveFatigue)}%
+          </Text>
+          <Text style={[styles.statLabel, { color: colors.textSecondary }]}>
+            {liveFatigue !== null ? 'Eye strain · live' : 'Eye strain · estimate'}
+          </Text>
+        </GlassSurface>
+
+        <GlassSurface
+          variant="card"
+          blur={false}
+          style={styles.statCard}
+          contentStyle={styles.statCardContent}
+        >
+          <GlassIcon name="flame-outline" size={15} color={colors.warning} />
+          <Text style={[styles.statValue, { color: colors.text }]}>{rewardState.streak}</Text>
+          <Text style={[styles.statLabel, { color: colors.textSecondary }]}>Day streak</Text>
+        </GlassSurface>
+      </View>
+
+      {/* Daily plan */}
+      <GlassSurface
+        variant="card"
+        blur={false}
+        style={styles.cardShell}
+        contentStyle={styles.cardContent}
+      >
+        <View style={styles.cardHeader}>
+          <View>
+            <Text style={[styles.cardTitle, { color: colors.text, fontSize: fonts.large }]}>
+              Today’s care plan
+            </Text>
+            <Text style={[styles.cardSubtitle, { color: colors.textSecondary }]}>
+              Complete each action to earn care points.
+            </Text>
+          </View>
+          <View style={[styles.pointsPill, { backgroundColor: colors.primarySoft }]}>
+            <Text style={[styles.pointsPillText, { color: colors.primary }]}>
+              {rewardState.todayPoints} points
+            </Text>
+          </View>
         </View>
-        <View style={{ flexDirection: 'row', justifyContent: 'center', marginTop: spacing.sm }}>
-          <View style={{ alignItems: 'center' }}>
-            <Text style={{ fontSize: fonts.small, color: colors.textSecondary }}>Status</Text>
-            <View style={{ flexDirection: 'row', alignItems: 'center', marginTop: spacing.xs }}>
-              <View style={{
-                width: 8,
-                height: 8,
-                borderRadius: 4,
-                backgroundColor: isTracking ? colors.success : colors.textSecondary,
-                marginRight: spacing.xs
-              }} />
-              <Text style={{ fontSize: fonts.medium, fontWeight: '600', color: colors.text }}>
-                {isTracking ? 'Active' : 'Inactive'}
+
+        {careItems.map((item, index) => (
+          <TouchableOpacity
+            key={item.key}
+            disabled={!item.route}
+            onPress={() => item.route && router.push(item.route as never)}
+            style={[
+              styles.planRow,
+              index < careItems.length - 1 && {
+                borderBottomWidth: StyleSheet.hairlineWidth,
+                borderBottomColor: colors.border,
+              },
+            ]}
+            activeOpacity={item.route ? 0.7 : 1}
+          >
+            <View
+              style={[
+                styles.planIcon,
+                { backgroundColor: item.done ? colors.successSoft : colors.primarySoft },
+              ]}
+            >
+              <Ionicons
+                name={item.done ? 'checkmark' : item.icon}
+                size={17}
+                color={item.done ? colors.success : colors.primary}
+              />
+            </View>
+            <View style={styles.planText}>
+              <Text
+                style={[
+                  styles.planTitle,
+                  { color: colors.text },
+                  item.done && { textDecorationLine: 'none' },
+                ]}
+              >
+                {item.title}
+              </Text>
+              <Text style={[styles.planSubtitle, { color: colors.textSecondary }]}>
+                {item.done ? 'Completed today' : item.subtitle}
               </Text>
             </View>
-          </View>
-        </View>
-      </View>
-
-      {/* Eye Strain Info Card */}
-      <View style={styles.infoCardsContainer}>
-        <View style={styles.infoCard}>
-          <Ionicons name="eye-outline" size={24} color={colors.primary} />
-          <Text style={styles.infoCardLabel}>Eye Strain</Text>
-          <Text style={styles.infoCardValue}>{eyeStrainLevel}</Text>
-        </View>
-        <View style={styles.infoCard}>
-          <Ionicons name="analytics-outline" size={24} color={colors.primary} />
-          <Text style={styles.infoCardLabel}>Today&apos;s Focus</Text>
-          <Text style={styles.infoCardValue}>Good</Text>
-        </View>
-      </View>
-
-      {/* Main Menu Grid */}
-      <View style={styles.gridContainer}>
-        {menuItems.map((item) => (
-          <TouchableOpacity key={item.label} style={styles.gridItem} onPress={item.onPress}>
-            <View style={[
-              styles.iconCircle,
-              item.label === 'Module Tests' ? { backgroundColor: colors.error } : {}
-            ]}>
-              <Ionicons
-                name={item.icon as any}
-                size={28}
-                color={item.label === 'Module Tests' ? '#FFFFFF' : colors.background}
-              />
-            </View>
-            <Text style={[
-              styles.gridLabel,
-              item.label === 'Module Tests' ? { color: colors.text } : {}
-            ]}>{item.label}</Text>
+            {item.points > 0 && !item.done && (
+              <Text style={[styles.planPoints, { color: colors.primary }]}>+{item.points}</Text>
+            )}
+            {item.route && (
+              <Ionicons name="chevron-forward" size={17} color={colors.textSecondary} />
+            )}
           </TouchableOpacity>
         ))}
+      </GlassSurface>
+
+      {/* Assistant card */}
+      <TouchableOpacity
+        onPress={() => router.push('/assistant' as never)}
+        style={[
+          styles.assistantCard,
+          { backgroundColor: glass.fill, borderColor: glass.border },
+          glassShadow,
+        ]}
+        activeOpacity={0.85}
+      >
+        <View style={[styles.assistantAvatar, { backgroundColor: colors.primarySoft }]}>
+          <AssistantAvatar speaking={false} size={38} colors={colors} />
+        </View>
+        <View style={styles.assistantText}>
+          <Text style={[styles.assistantTitle, { color: colors.text, fontSize: fonts.large }]}>
+            Ask Aria
+          </Text>
+          <Text style={[styles.assistantSubtitle, { color: colors.textSecondary }]}>
+            Your eye care assistant can guide a break or explain what you are feeling.
+          </Text>
+        </View>
+        <Ionicons name="chevron-forward" size={18} color={colors.textSecondary} />
+      </TouchableOpacity>
+
+      {/* Rewards */}
+      <GlassSurface
+        variant="card"
+        blur={false}
+        style={styles.cardShell}
+        contentStyle={styles.cardContent}
+      >
+        <View style={styles.rewardHeader}>
+          <View>
+            <Text style={[styles.cardTitle, { color: colors.text, fontSize: fonts.large }]}>
+              Care points
+            </Text>
+            <Text style={[styles.cardSubtitle, { color: colors.textSecondary }]}>
+              {level.title} · level {level.level}
+            </Text>
+          </View>
+          <Text style={[styles.rewardTotal, { color: colors.primary }]}>
+            {rewardState.points}
+          </Text>
+        </View>
+        <View style={[styles.rewardTrack, { backgroundColor: colors.border }]}>
+          <View
+            style={[
+              styles.rewardFill,
+              {
+                backgroundColor: colors.primary,
+                width: `${Math.round(level.progress * 100)}%` as `${number}%`,
+              },
+            ]}
+          />
+        </View>
+        <Text style={[styles.rewardHint, { color: colors.textSecondary }]}>
+          {level.nextLevelPoints - rewardState.points} points to {level.title === 'Vision Pro' ? 'the next tier' : 'level up'}
+        </Text>
+      </GlassSurface>
+
+      {/* Quick actions */}
+      <Text style={[styles.sectionTitle, { color: colors.text, fontSize: fonts.large }]}>
+        Explore
+      </Text>
+      <GlassSurface
+        variant="card"
+        blur={false}
+        style={styles.cardShell}
+        contentStyle={styles.listContent}
+      >
+        {quickActions.map((action, index) => (
+          <TouchableOpacity
+            key={action.title}
+            onPress={() => router.push(action.route as never)}
+            style={[
+              styles.actionRow,
+              index < quickActions.length - 1 && {
+                borderBottomWidth: StyleSheet.hairlineWidth,
+                borderBottomColor: colors.border,
+              },
+            ]}
+            activeOpacity={0.7}
+          >
+            <View style={[styles.actionIcon, { backgroundColor: colors.primarySoft }]}>
+              <Ionicons name={action.icon} size={19} color={colors.primary} />
+            </View>
+            <View style={styles.actionText}>
+              <Text style={[styles.actionTitle, { color: colors.text }]}>{action.title}</Text>
+              <Text style={[styles.actionSubtitle, { color: colors.textSecondary }]}>
+                {action.subtitle}
+              </Text>
+            </View>
+            <Ionicons name="chevron-forward" size={18} color={colors.textSecondary} />
+          </TouchableOpacity>
+        ))}
+      </GlassSurface>
+
+      {/* Tip of the day */}
+      <View
+        style={[
+          styles.tipCard,
+          { backgroundColor: glass.fill, borderColor: glass.border },
+        ]}
+      >
+        <View style={[styles.tipIcon, { backgroundColor: colors.surface }]}>
+          <Ionicons name={dayTip.icon} size={18} color={colors.primary} />
+        </View>
+        <View style={styles.tipText}>
+          <Text style={[styles.tipTitle, { color: colors.text }]}>{dayTip.title}</Text>
+          <Text style={[styles.tipBody, { color: colors.textSecondary }]}>{dayTip.body}</Text>
+        </View>
       </View>
 
-      {/* Quick Actions */}
-      <View style={styles.quickActionsContainer}>
-        <TouchableOpacity
-          style={[styles.quickActionButton, { backgroundColor: colors.primary, width: '100%' }]}
-          onPress={() => router.push('/eye-exercise')}
-        >
-          <Ionicons name="play-circle-outline" size={22} color={colors.background} />
-          <Text style={[styles.quickActionText, { color: colors.background }]}>Start Eye Exercise</Text>
-        </TouchableOpacity>
-      </View>
+      <Text style={[styles.footer, { color: colors.textSecondary }]}>
+        VisionGuard supports eye comfort and is not a medical device. See an eye care
+        professional for persistent symptoms.
+      </Text>
 
-      {/* Blink Detection Test */}
-      <View style={styles.quickActionsContainer}>
-        <TouchableOpacity
-          style={[styles.quickActionButton, { backgroundColor: '#4CAF50', width: '100%' }]}
-          onPress={() => router.push('/blink-test')}
-        >
-          <Ionicons name="eye-outline" size={22} color="#fff" />
-          <Text style={[styles.quickActionText, { color: '#fff' }]}>🧪 Test Blink Detection</Text>
-        </TouchableOpacity>
-      </View>
+      <View style={{ height: spacing.xl }} />
 
-      {/* Manual Eye Capture */}
-      <View style={styles.quickActionsContainer}>
-        <TouchableOpacity
-          style={[styles.quickActionButton, { backgroundColor: '#4CAF50', width: '100%' }]}
-          onPress={() => router.push('/manual-eye-capture')}
-        >
-          <Ionicons name="camera-outline" size={22} color="#fff" />
-          <Text style={[styles.quickActionText, { color: '#fff' }]}>📸 Capture Eye Images</Text>
-        </TouchableOpacity>
-      </View>
-
+      <AriaWelcome name={profile.name} />
     </ScrollView>
   );
 }
 
-// Memoize the component to prevent unnecessary re-renders
-export default React.memo(HomeScreen);
+const styles = StyleSheet.create({
+  container: { flex: 1 },
+  content: { paddingHorizontal: 16, paddingTop: 8, paddingBottom: 24 },
+  topRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 16,
+  },
+  topText: { flex: 1 },
+  greeting: { fontWeight: '800', letterSpacing: -0.4 },
+  date: { fontSize: 13, marginTop: 2 },
+  assistantButton: {
+    width: 46,
+    height: 46,
+    borderRadius: 15,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  assistantDot: {
+    width: 30,
+    height: 30,
+    borderRadius: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  heroShell: { marginBottom: 16 },
+  hero: {
+    padding: 20,
+  },
+  heroTopRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 10,
+  },
+  heroEyebrow: { fontSize: 11.5, fontWeight: '700', letterSpacing: 0.4, opacity: 0.9 },
+  heroStatus: { flexDirection: 'row', alignItems: 'center', gap: 5 },
+  heroStatusDot: { width: 6, height: 6, borderRadius: 3 },
+  heroStatusText: { fontSize: 11, fontWeight: '600', opacity: 0.85 },
+  heroScoreRow: { flexDirection: 'row', alignItems: 'flex-end', marginBottom: 12 },
+  heroScore: {
+    fontSize: 52,
+    fontWeight: '800',
+    letterSpacing: -1.5,
+    fontVariant: ['tabular-nums'],
+  },
+  heroScoreMax: { fontSize: 18, fontWeight: '600', opacity: 0.7 },
+  heroScoreMeta: { marginLeft: 12, marginBottom: 8 },
+  heroLabel: { fontSize: 14, fontWeight: '700' },
+  heroLevel: { fontSize: 12, opacity: 0.75, marginTop: 2 },
+  heroTrack: { height: 6, borderRadius: 3, overflow: 'hidden', marginBottom: 12 },
+  heroTrackFill: { height: '100%', borderRadius: 3 },
+  heroRecommendation: { fontSize: 13, lineHeight: 19, opacity: 0.9, marginBottom: 16 },
+  heroActions: { flexDirection: 'row', gap: 10 },
+  heroPrimary: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 12,
+    borderRadius: 12,
+  },
+  heroPrimaryText: { fontSize: 14, fontWeight: '700' },
+  heroSecondary: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 12,
+    borderRadius: 12,
+    borderWidth: 1,
+  },
+  heroSecondaryText: { fontSize: 14, fontWeight: '600' },
+  statsGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 10,
+    marginBottom: 16,
+  },
+  statCard: {
+    flexBasis: '47%',
+    flexGrow: 1,
+  },
+  statCardContent: { padding: 14 },
+  statHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  statValue: {
+    fontSize: 22,
+    fontWeight: '800',
+    marginTop: 8,
+    fontVariant: ['tabular-nums'],
+  },
+  statUnit: { fontSize: 13, fontWeight: '600' },
+  statLabel: { fontSize: 12, marginTop: 3 },
+  cardShell: { marginBottom: 16 },
+  cardContent: { padding: 16 },
+  listContent: { paddingVertical: 4 },
+  cardHeader: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    justifyContent: 'space-between',
+    marginBottom: 10,
+  },
+  cardTitle: { fontWeight: '700' },
+  cardSubtitle: { fontSize: 12, marginTop: 3, lineHeight: 17 },
+  pointsPill: { paddingHorizontal: 10, paddingVertical: 5, borderRadius: 999 },
+  pointsPillText: { fontSize: 12, fontWeight: '700' },
+  planRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingVertical: 11,
+    gap: 11,
+  },
+  planIcon: {
+    width: 34,
+    height: 34,
+    borderRadius: 11,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  planText: { flex: 1 },
+  planTitle: { fontSize: 14, fontWeight: '600' },
+  planSubtitle: { fontSize: 12, marginTop: 2 },
+  planPoints: { fontSize: 12, fontWeight: '700' },
+  assistantCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    borderRadius: 18,
+    borderWidth: 1,
+    padding: 14,
+    gap: 12,
+    marginBottom: 16,
+  },
+  assistantAvatar: {
+    width: 46,
+    height: 46,
+    borderRadius: 15,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  assistantText: { flex: 1 },
+  assistantTitle: { fontWeight: '700' },
+  assistantSubtitle: { fontSize: 12, lineHeight: 17, marginTop: 2 },
+  rewardHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 10,
+  },
+  rewardTotal: { fontSize: 26, fontWeight: '800' },
+  rewardTrack: { height: 6, borderRadius: 3, overflow: 'hidden' },
+  rewardFill: { height: '100%', borderRadius: 3 },
+  rewardHint: { fontSize: 12, marginTop: 8 },
+  sectionTitle: { fontWeight: '700', marginBottom: 10, marginTop: 2 },
+  actionRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingVertical: 12,
+    gap: 12,
+  },
+  actionIcon: {
+    width: 38,
+    height: 38,
+    borderRadius: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  actionText: { flex: 1 },
+  actionTitle: { fontSize: 14, fontWeight: '600' },
+  actionSubtitle: { fontSize: 12, marginTop: 2 },
+  tipCard: {
+    flexDirection: 'row',
+    borderRadius: 16,
+    borderWidth: 1,
+    padding: 14,
+    gap: 12,
+    marginBottom: 18,
+  },
+  tipIcon: {
+    width: 36,
+    height: 36,
+    borderRadius: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  tipText: { flex: 1 },
+  tipTitle: { fontSize: 14, fontWeight: '700' },
+  tipBody: { fontSize: 12, lineHeight: 18, marginTop: 3 },
+  footer: { fontSize: 11, lineHeight: 16, textAlign: 'center' },
+});
